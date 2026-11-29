@@ -294,6 +294,7 @@ class ModularArchitectureVerificationTest {
         assertNotNull(container.translationEngineManager)
         assertNotNull(container.libraryRepository)
         assertNotNull(container.modelRepository)
+        assertNotNull(container.localRuntimeKernel)
         assertNotNull(container.readingCoordinatorFactory)
         assertNotNull(container.viewModelFactory)
 

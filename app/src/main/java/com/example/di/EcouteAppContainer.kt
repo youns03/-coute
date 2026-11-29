@@ -42,6 +42,7 @@ import com.example.reading.ReadingSessionCoordinator
 import com.example.runtime.AndroidDeviceHardwareProbe
 import com.example.runtime.LocalTaskCoordinator
 import com.example.runtime.RuntimeMemoryGovernor
+import com.example.runtime.UnifiedLocalRuntime
 import com.example.transcription.SpeechTranscriptionManager
 import com.example.translation.FileTranslationRepository
 import com.example.translation.TranslationEngineManager
@@ -53,7 +54,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Composition root wiring all decoupled subsystems, persistence gateways, domain models,
- * and ViewModel factories into the [AppContainer] contract.
+ * unified lifecycle runtime kernel, and ViewModel factories into the [AppContainer] contract.
  */
 @OptIn(UnstableApi::class)
 class EcouteAppContainer(
@@ -133,6 +134,43 @@ class EcouteAppContainer(
         taskCoordinator = taskCoordinator
     )
 
+    private val isTtsBusyCheck: () -> Boolean = {
+        val st = playbackController.state.value.status
+        st == PlaybackStatus.PLAYING ||
+            st == PlaybackStatus.BUFFERING ||
+            ttsEngineManager.runtimeState.value.isLoading
+    }
+
+    override val memoryGovernor: RuntimeMemoryGovernor = RuntimeMemoryGovernor(
+        context = appContext,
+        scope = appScope,
+        isTtsBusyProvider = isTtsBusyCheck,
+        isTtsLoadedProvider = { ttsEngineManager.isEngineLoaded },
+        releaseTtsEngine = { ttsEngineManager.releaseActiveEngine() },
+        isAsrBusyProvider = { speechTranscriptionManager.isTranscribing },
+        isAsrLoadedProvider = { speechTranscriptionManager.isAsrLoaded },
+        releaseAsrEngine = { speechTranscriptionManager.releaseActiveEngine() },
+        hardwareProbe = hardwareProbe,
+        isTranslationBusyProvider = { translationEngineManager.isBusy },
+        isTranslationLoadedProvider = { translationEngineManager.isSessionLoaded },
+        suspendTranslationEngine = { reason -> translationEngineManager.suspendEngine(reason) },
+        suspendTtsEngine = { reason -> ttsEngineManager.suspendEngine(reason) },
+        suspendAsrEngine = { reason -> speechTranscriptionManager.suspendEngine(reason) }
+    )
+
+    override val localRuntimeKernel: UnifiedLocalRuntime = UnifiedLocalRuntime(
+        taskCoordinator = taskCoordinator,
+        memoryGovernor = memoryGovernor,
+        ttsLifecycle = ttsEngineManager,
+        asrLifecycle = speechTranscriptionManager,
+        translationLifecycle = translationEngineManager,
+        hardwareProbe = hardwareProbe,
+        isTtsBusyProvider = isTtsBusyCheck,
+        isAsrBusyProvider = { speechTranscriptionManager.isTranscribing },
+        isTranslationBusyProvider = { translationEngineManager.isBusy },
+        scope = appScope
+    )
+
     override val playbackController: AudioPlaybackController = AudioPlaybackController(
         context = appContext,
         persistenceGateway = playbackPersistenceGateway,
@@ -144,24 +182,8 @@ class EcouteAppContainer(
         playbackServiceStarter = PlaybackServiceStarter {
             val intent = Intent(appContext, PlaybackService::class.java)
             ContextCompat.startForegroundService(appContext, intent)
-        }
-    )
-
-    override val memoryGovernor: RuntimeMemoryGovernor = RuntimeMemoryGovernor(
-        context = appContext,
-        scope = appScope,
-        isTtsBusyProvider = {
-            val st = playbackController.state.value.status
-            st == PlaybackStatus.PLAYING ||
-                st == PlaybackStatus.BUFFERING ||
-                ttsEngineManager.runtimeState.value.isLoading
         },
-        isTtsLoadedProvider = { ttsEngineManager.isEngineLoaded },
-        releaseTtsEngine = { ttsEngineManager.releaseActiveEngine() },
-        isAsrBusyProvider = { speechTranscriptionManager.isTranscribing },
-        isAsrLoadedProvider = { speechTranscriptionManager.isAsrLoaded },
-        releaseAsrEngine = { speechTranscriptionManager.releaseActiveEngine() },
-        hardwareProbe = hardwareProbe
+        runtimeKernel = localRuntimeKernel
     )
 
     override val hardwareInfo: DeviceHardwareInfo by lazy {
@@ -174,7 +196,8 @@ class EcouteAppContainer(
             libraryContentGateway = libraryRepository,
             settingsGateway = settingsRepository,
             translationGateway = translationEngineManager,
-            playbackGateway = playbackController
+            playbackGateway = playbackController,
+            runtimeKernel = localRuntimeKernel
         )
     }
 
@@ -188,6 +211,9 @@ class EcouteAppContainer(
     }
 
     init {
+        ttsEngineManager.attachRuntimeKernel(localRuntimeKernel)
+        speechTranscriptionManager.attachRuntimeKernel(localRuntimeKernel)
+        translationEngineManager.attachRuntimeKernel(localRuntimeKernel)
         ttsEngineManager.setOnActivityCallback { memoryGovernor.markTtsActivity() }
         speechTranscriptionManager.setOnActivityCallback { memoryGovernor.markAsrActivity() }
         memoryGovernor.startMonitoring()
@@ -209,7 +235,7 @@ class EcouteAppContainer(
 
     fun handleTrimMemory(level: Int) {
         appScope.launch {
-            memoryGovernor.onTrimMemory(level)
+            localRuntimeKernel.onMemoryPressure(level)
         }
     }
 

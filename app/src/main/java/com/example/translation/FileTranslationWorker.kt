@@ -11,13 +11,16 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.example.R
 import com.example.contracts.AppContainerProvider
+import com.example.domain.LocalTaskPriority
+import com.example.domain.LocalTaskStatus
 import com.example.domain.SourceLanguage
 import com.example.domain.TranslationDirection
 import kotlinx.coroutines.CancellationException
 
 /**
  * Independent WorkManager foreground worker for translating long documents in resumable chunks.
- * Persists every completed chunk via [TranslationJobStore] so leaving the screen or backgrounding preserves progress.
+ * Persists every completed chunk via [TranslationJobStore] so leaving the screen or backgrounding preserves progress,
+ * and yields politely via [LocalRuntimeKernel] when interactive TTS/ASR needs RAM headroom.
  */
 class FileTranslationWorker(
     appContext: Context,
@@ -35,6 +38,9 @@ class FileTranslationWorker(
         val container = (applicationContext as AppContainerProvider).container
         val jobStore = container.translationJobStore
         val engineManager = container.translationEngineManager
+        val runtimeKernel = container.localRuntimeKernel
+        val taskCoordinator = container.taskCoordinator
+        val taskId = "tx_$jobId"
 
         val job = jobStore.getJob(jobId) ?: return Result.failure()
         val expectedEpoch = job.jobEpoch
@@ -52,6 +58,7 @@ class FileTranslationWorker(
                 status = "FAILED",
                 lastError = msg
             )
+            taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.FAILED, errorMessage = msg)
             return Result.failure()
         }
 
@@ -64,6 +71,19 @@ class FileTranslationWorker(
             for (chunk in pending) {
                 if (isStopped) {
                     jobStore.updateJobProgressIfEpochMatches(jobId, expectedEpoch, completed, "PAUSED", null)
+                    taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.PAUSED, subtitle = "متوقف مؤقتاً")
+                    return Result.success()
+                }
+
+                if (runtimeKernel.shouldYieldBackgroundWork(LocalTaskPriority.NORMAL)) {
+                    val yieldNote = "توقف مؤقتاً لمنح الأولوية والذاكرة للتشغيل التفاعلي"
+                    jobStore.updateJobProgressIfEpochMatches(jobId, expectedEpoch, completed, "PAUSED", null)
+                    taskCoordinator.updateTaskStatus(
+                        id = taskId,
+                        status = LocalTaskStatus.PAUSED,
+                        progress = if (job.totalChunks > 0) completed.toFloat() / job.totalChunks else 0f,
+                        subtitle = yieldNote
+                    )
                     return Result.success()
                 }
 
@@ -81,24 +101,34 @@ class FileTranslationWorker(
 
                 val progRows = jobStore.updateJobProgressIfEpochMatches(jobId, expectedEpoch, completed, "RUNNING", null)
                 if (progRows == 0) return Result.success()
+                taskCoordinator.updateTaskStatus(
+                    id = taskId,
+                    status = LocalTaskStatus.RUNNING,
+                    progress = if (job.totalChunks > 0) completed.toFloat() / job.totalChunks else 0f,
+                    subtitle = "ترجمة $completed/${job.totalChunks}"
+                )
                 setForeground(createForegroundInfo(job.title, completed, job.totalChunks))
             }
 
             jobStore.updateJobProgressIfEpochMatches(jobId, expectedEpoch, completed, "COMPLETED", null)
+            taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.COMPLETED, progress = 1f, subtitle = "اكتملت الترجمة")
             Result.success()
         } catch (ce: CancellationException) {
             val done = jobStore.countCompletedChunks(jobId)
             jobStore.updateJobProgressIfEpochMatches(jobId, expectedEpoch, done, "PAUSED", null)
+            taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.PAUSED, subtitle = "متوقف مؤقتاً")
             throw ce
         } catch (t: Throwable) {
             val done = jobStore.countCompletedChunks(jobId)
+            val errMsg = t.message ?: "تعذر إكمال الترجمة المحلية"
             jobStore.updateJobProgressIfEpochMatches(
                 jobId = jobId,
                 expectedEpoch = expectedEpoch,
                 completedChunks = done,
                 status = "FAILED",
-                lastError = t.message ?: "تعذر إكمال الترجمة المحلية"
+                lastError = errMsg
             )
+            taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.FAILED, errorMessage = errMsg)
             Result.failure()
         }
     }

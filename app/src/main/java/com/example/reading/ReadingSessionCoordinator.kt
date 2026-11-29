@@ -1,6 +1,7 @@
 package com.example.reading
 
 import com.example.contracts.LibraryContentGateway
+import com.example.contracts.LocalRuntimeKernel
 import com.example.contracts.PlaybackGateway
 import com.example.contracts.ReadingEngineContract
 import com.example.contracts.SettingsGateway
@@ -9,6 +10,7 @@ import com.example.domain.Book
 import com.example.domain.Chapter
 import com.example.domain.PlaybackUiState
 import com.example.domain.ReaderUiState
+import com.example.domain.RuntimeEngineKind
 import com.example.domain.Sentence
 import com.example.domain.SourceLanguage
 import com.example.domain.TranslationDirection
@@ -41,7 +43,8 @@ class ReadingSessionCoordinator(
     private val libraryContentGateway: LibraryContentGateway,
     private val settingsGateway: SettingsGateway,
     private val translationGateway: TranslationGateway,
-    private val playbackGateway: PlaybackGateway
+    private val playbackGateway: PlaybackGateway,
+    private val runtimeKernel: LocalRuntimeKernel? = null
 ) : ReadingEngineContract {
 
     private val _bookId = MutableStateFlow<String?>(null)
@@ -143,6 +146,7 @@ class ReadingSessionCoordinator(
         inlineTranslationJob?.cancel()
         _bookId.value = bookId
         _revealedSentenceIds.value = emptySet()
+        _translatingSentenceIds.value = emptySet()
         _translatingParagraphIndices.value = emptySet()
         _translationError.value = null
         scope.launch {
@@ -161,6 +165,7 @@ class ReadingSessionCoordinator(
         inlineTranslationJob?.cancel()
         _chapterIndex.value = chapterIndex
         _revealedSentenceIds.value = emptySet()
+        _translatingSentenceIds.value = emptySet()
         _translatingParagraphIndices.value = emptySet()
         val pState = playbackGateway.state.value
         if (pState.bookId == bookId && pState.chapterIndex != chapterIndex) {
@@ -247,6 +252,15 @@ class ReadingSessionCoordinator(
                         existingParagraphs[pIdx].isNullOrBlank() &&
                             sents.any { it.cachedArabicTranslation.isNullOrBlank() }
                     }
+                val prep = runtimeKernel?.prepareExecution(
+                    kind = RuntimeEngineKind.TRANSLATION,
+                    requiredSpec = null,
+                    isInteractive = true
+                )
+                if (prep != null && prep.isFailure) {
+                    _translationError.value = prep.exceptionOrNull()?.message ?: "تعذر تجهيز الذاكرة للترجمة."
+                    return@launch
+                }
                 for ((paragraphIndex, paragraphSentences) in paragraphs) {
                     if (!isActive || requestGeneration != readerSessionGeneration) break
                     val paragraphText = paragraphSentences.joinToString(" ") { it.originalText.trim() }

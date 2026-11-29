@@ -45,7 +45,8 @@ data class DirectionPackState(
 data class TranslationManagerUiState(
     val frToAr: DirectionPackState = DirectionPackState(TranslationDirection.FR_TO_AR),
     val enToAr: DirectionPackState = DirectionPackState(TranslationDirection.EN_TO_AR),
-    val qualityDisclaimer: String = "تعمل الترجمة محلياً دون إنترنت بعد التنزيل عبر محرك واحد مشترك بين القارئ ومترجم الملفات (FR → AR و EN → AR فقط في المرحلة الأولى). الترجمة الآلية مساعدة للفهم السياقي وقد تحتاج لمراجعة في التراكيب الأدبية."
+    val qualityDisclaimer: String = "تعمل الترجمة محلياً دون إنترنت بعد التنزيل عبر محرك واحد مشترك بين القارئ ومترجم الملفات (FR → AR و EN → AR فقط في المرحلة الأولى). الترجمة الآلية مساعدة للفهم السياقي وقد تحتاج لمراجعة في التراكيب الأدبية.",
+    val lifecyclePhase: EngineLifecyclePhase = EngineLifecyclePhase.UNLOADED
 ) {
     fun stateFor(direction: TranslationDirection): DirectionPackState = when (direction) {
         TranslationDirection.FR_TO_AR -> frToAr

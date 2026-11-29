@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import com.example.contracts.AudioCacheGateway
 import com.example.contracts.CachedAudioEntry
+import com.example.contracts.LocalRuntimeKernel
 import com.example.contracts.PlaybackGateway
 import com.example.contracts.PlaybackPersistenceGateway
 import com.example.contracts.PlaybackServiceStarter
@@ -29,6 +30,7 @@ import com.example.domain.ModelSpec
 import com.example.domain.PlaybackStatus
 import com.example.domain.PlaybackUiState
 import com.example.domain.RecentActivity
+import com.example.domain.RuntimeEngineKind
 import com.example.domain.Sentence
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.SpeechTimestampAligner
@@ -187,7 +189,8 @@ class AudioPlaybackController internal constructor(
     private val playbackDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val recentActivityGateway: RecentActivityGateway? = null,
     private val taskCoordinator: TaskCoordinatorGateway? = null,
-    private val playbackServiceStarter: PlaybackServiceStarter? = null
+    private val playbackServiceStarter: PlaybackServiceStarter? = null,
+    private val runtimeKernel: LocalRuntimeKernel? = null
 ) : PlaybackGateway {
     constructor(
         context: Context,
@@ -198,7 +201,8 @@ class AudioPlaybackController internal constructor(
         playbackDispatcher: CoroutineDispatcher = Dispatchers.Default,
         recentActivityGateway: RecentActivityGateway? = null,
         taskCoordinator: TaskCoordinatorGateway? = null,
-        playbackServiceStarter: PlaybackServiceStarter? = null
+        playbackServiceStarter: PlaybackServiceStarter? = null,
+        runtimeKernel: LocalRuntimeKernel? = null
     ) : this(
         context = context,
         persistenceGateway = persistenceGateway,
@@ -209,7 +213,8 @@ class AudioPlaybackController internal constructor(
         playbackDispatcher = playbackDispatcher,
         recentActivityGateway = recentActivityGateway,
         taskCoordinator = taskCoordinator,
-        playbackServiceStarter = playbackServiceStarter
+        playbackServiceStarter = playbackServiceStarter,
+        runtimeKernel = runtimeKernel
     )
 
     private val scope = CoroutineScope(SupervisorJob() + playbackDispatcher)
@@ -463,6 +468,32 @@ class AudioPlaybackController internal constructor(
                     return@launch
                 }
                 val resolvedSpec = modelResolution.getOrThrow()
+                val kernelPrep = runtimeKernel?.prepareExecution(
+                    kind = RuntimeEngineKind.TTS,
+                    requiredSpec = resolvedSpec,
+                    isInteractive = true
+                )
+                if (!isSessionValid(sessionId)) return@launch
+                if (kernelPrep != null && kernelPrep.isFailure) {
+                    updateStateIfSessionValid(sessionId) {
+                        PlaybackUiState(
+                            status = PlaybackStatus.ERROR,
+                            bookId = bookId,
+                            bookTitle = bookTitle,
+                            chapterIndex = chapterIndex,
+                            chapterTitle = chapterTitle,
+                            sentenceIndex = sentences[safeStart].sentenceIndex,
+                            totalSentencesInChapter = sentences.size,
+                            currentSentenceText = sentences[safeStart].originalText,
+                            playbackSpeed = currentSpeed,
+                            repeatCurrentSentence = repeatSingle,
+                            activeLanguageCode = normLang,
+                            errorMessage = kernelPrep.exceptionOrNull()?.message
+                                ?: "تعذر تجهيز الذاكرة لتشغيل الصوت."
+                        )
+                    }
+                    return@launch
+                }
                 val preferredVoice = resolvePreferredVoice(resolvedSpec, normLang, settings.activeVoiceId)
 
                 updateStateIfSessionValid(sessionId) {

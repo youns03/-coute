@@ -22,7 +22,7 @@ ui/*  ───────────────▶  contracts/  ◀───
 - Holds immutable domain entities, UI state snapshots, diagnostics rules, and text/timestamp processors:
   - Models: `Book`, `Chapter`, `Sentence`, `ParagraphTranslation`, `VocabularyItem`, `RecentActivity`, `UserSettings`, `TranslationJob`, `TranslationChunk`, `BenchmarkReport`
   - Engine/Model specs & diagnostics: `ModelSpec`, `ModelRole`, `EngineType`, `AcceleratorMode`, `ModelInstallRecord`, `ModelUiEntry`, `DeviceHardwareInfo`, `MemoryDiagnostics`
-  - Runtime & playback states: `LocalTaskEntry`, `LocalTaskPriority`, `LocalTaskStatus`, `LocalTaskType`, `MemoryGovernorSnapshot`, `PlaybackUiState`, `PlaybackStatus`, `ReaderUiState`, `DocumentImportQueueState`
+  - Runtime & playback states: `EngineLifecyclePhase`, `RuntimeEngineKind`, `EngineLifecycleSnapshot`, `LocalTaskEntry`, `LocalTaskPriority`, `LocalTaskStatus`, `LocalTaskType`, `MemoryGovernorSnapshot`, `PlaybackUiState`, `PlaybackStatus`, `ReaderUiState`, `DocumentImportQueueState`
   - Text processors: `SpeechTextProcessor`, `FrenchTextPreprocessor`, `EnglishTextPreprocessor`, `ArabicTextPreprocessor`, `SpeechTimestampAligner`
 
 ### 2. `com.example.contracts` (Boundary Interfaces & Gateways)
@@ -34,19 +34,19 @@ ui/*  ───────────────▶  contracts/  ◀───
   - `PlaybackGateway`, `PlaybackPersistenceGateway`, `AudioCacheGateway`, `PlaybackServiceStarter`, `AudioSamplePlayerGateway`
   - `ModelCatalogProvider`, `ModelLoadVerifier`, `ModelRecordStore`, `ModelStorageGateway`, `ModelRepositoryGateway`
   - `DocumentImportGateway`, `TranslationEngine`, `SentenceTranslationCacheStore`, `VocabularyLookupStore`, `TranslationJobStore`, `TranslationGateway`, `FileTranslationGateway`
-  - `TaskCoordinatorGateway`, `MemoryGovernorGateway`
+  - `TaskCoordinatorGateway`, `MemoryGovernorGateway`, `ManagedEngineLifecycle`, `LocalRuntimeKernel`, `UnifiedRuntimeState`
   - `SettingsGateway`, `LibraryContentGateway`, `RecentActivityGateway`, `BenchmarkReportGateway`, `ReadingEngineContract`
 
 ### 3. Independent Feature Subsystems
 Each subsystem depends only on `domain/` and `contracts/`, never on `ui/`, `di/`, `EcouteApplication`, Room (`*Dao` / `*Entity`), or sibling subsystems:
-- **`com.example.runtime`**: `LocalTaskCoordinator`, `RuntimeMemoryGovernor`, `AndroidDeviceHardwareProbe`
+- **`com.example.runtime`**: `UnifiedLocalRuntime` (`LocalRuntimeKernel` central coordinator), `LocalTaskCoordinator` (`PriorityHeavyInferenceLock` priority scheduler), `RuntimeMemoryGovernor` (proactive headroom & pressure eviction), `AndroidDeviceHardwareProbe`
 - **`com.example.models`**: `ModelCatalog`, `ModelStorageManager`, `ModelRepository`, `ModelDownloadWorker` (resolves gateways via `AppContainerProvider`)
-- **`com.example.tts`**: `TtsEngineManager`, `KokoroLiteRtTtsEngine`, `PiperSherpaTtsEngine`
-- **`com.example.transcription`**: `SpeechTranscriptionManager`, `SherpaSpeechRecognitionEngine`, `AudioDecoder`
+- **`com.example.tts`**: `TtsEngineManager` (`TtsRuntimeGateway` + `ManagedEngineLifecycle`), `KokoroLiteRtTtsEngine`, `PiperSherpaTtsEngine`
+- **`com.example.transcription`**: `SpeechTranscriptionManager` (`AudioTranscriptionGateway` + `ManagedEngineLifecycle`), `SherpaSpeechRecognitionEngine`, `AudioDecoder`
 - **`com.example.audio`**: `AudioPlaybackController`, `DiskAudioCacheGateway`, `AudioChunkCache`, `AudioSamplePlayer`, `PlaybackService` (resolves `AppContainerProvider`)
 - **`com.example.data.importengine`**: `UnifiedDocumentExtractor`, `FormatDetector`, `PdfDocumentParser`, `MlKitPdfOcrEngine`, `EpubDocumentParser`, `DocxDocumentParser`, `PlainTextDocumentParser`, `MarkdownDocumentParser`, `HtmlDocumentParser`, `SubtitleDocumentParser`
-- **`com.example.translation`**: `TranslationEngineManager`, `MlKitTranslationEngine`, `FileTranslationRepository`, `FileTranslationWorker`, `DocumentChunker`
-- **`com.example.reading`**: `ReadingSessionCoordinator` (implements `ReadingEngineContract`, coordinating `LibraryContentGateway`, `SettingsGateway`, `TranslationGateway`, `PlaybackGateway`)
+- **`com.example.translation`**: `TranslationEngineManager` (`TranslationGateway` + `ManagedEngineLifecycle`), `MlKitTranslationEngine`, `FileTranslationRepository`, `FileTranslationWorker`, `DocumentChunker`
+- **`com.example.reading`**: `ReadingSessionCoordinator` (implements `ReadingEngineContract`, coordinating `LibraryContentGateway`, `SettingsGateway`, `TranslationGateway`, `PlaybackGateway`, `LocalRuntimeKernel`)
 
 ### 4. `com.example.data` (Persistence & Adapters)
 - Implements `contracts/` persistence gateways backed by Room & DataStore:
@@ -62,8 +62,8 @@ Each subsystem depends only on `domain/` and `contracts/`, never on `ui/`, `di/`
 - Screens (`ui/screens/`) and `MainActivity` consume `AppContainerProvider.container.viewModelFactory`.
 
 ### 6. `com.example.di` (Composition Root)
-- `EcouteAppContainer` wires concrete subsystems, Room gateways, `TtsEngineManager`, `SpeechTranscriptionManager`, `TranslationEngineManager`, `AudioPlaybackController`, `RuntimeMemoryGovernor`, `ReadingSessionCoordinator`, and `EcouteViewModelFactory`.
-- `EcouteApplication` exposes `AppContainer` via `AppContainerProvider`.
+- `EcouteAppContainer` wires concrete subsystems, Room gateways, `UnifiedLocalRuntime` (`LocalRuntimeKernel`), `TtsEngineManager`, `SpeechTranscriptionManager`, `TranslationEngineManager`, `AudioPlaybackController`, `RuntimeMemoryGovernor`, `ReadingSessionCoordinator`, and `EcouteViewModelFactory`.
+- `EcouteApplication` exposes `AppContainer` via `AppContainerProvider` and routes `onTrimMemory(level)` into `UnifiedLocalRuntime.onMemoryPressure(level)`.
 
 ---
 

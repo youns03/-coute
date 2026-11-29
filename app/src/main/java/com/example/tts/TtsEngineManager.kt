@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import com.example.contracts.AppContainerProvider
 import com.example.contracts.DeviceHardwareProbe
+import com.example.contracts.LocalRuntimeKernel
+import com.example.contracts.ManagedEngineLifecycle
 import com.example.contracts.ModelCatalogProvider
 import com.example.contracts.ModelStorageGateway
 import com.example.contracts.TtsEngine
@@ -12,11 +14,14 @@ import com.example.contracts.TtsRuntimeGateway
 import com.example.domain.AcceleratorMode
 import com.example.domain.BenchmarkItem
 import com.example.domain.BenchmarkReport
+import com.example.domain.EngineLifecyclePhase
+import com.example.domain.EngineLifecycleSnapshot
 import com.example.domain.EngineRuntimeState
 import com.example.domain.EngineType
 import com.example.domain.MemoryDiagnostics
 import com.example.domain.ModelRole
 import com.example.domain.ModelSpec
+import com.example.domain.RuntimeEngineKind
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.TtsStreamChunk
 import com.example.domain.TtsSynthesisResult
@@ -42,8 +47,10 @@ class TtsEngineManager internal constructor(
     private val engineFactories: Map<EngineType, TtsEngineFactory> = defaultFactories(context, storageManager, modelCatalog),
     private val engineFactory: ((ModelSpec) -> TtsEngine)? = null,
     private val packageVerifier: ((ModelSpec) -> Boolean)? = null,
-    private val hardwareProbe: DeviceHardwareProbe? = null
-) : TtsRuntimeGateway {
+    private val hardwareProbe: DeviceHardwareProbe? = null,
+    @Volatile
+    private var runtimeKernel: LocalRuntimeKernel? = null
+) : TtsRuntimeGateway, ManagedEngineLifecycle {
     constructor(
         context: Context,
         storageManager: ModelStorageGateway,
@@ -98,14 +105,49 @@ class TtsEngineManager internal constructor(
     @Volatile
     private var activeEngine: TtsEngine? = null
 
+    @Volatile
+    private var lastLoadedModelId: String? = null
+
+    @Volatile
+    private var lastLoadedAcceleratorMode: AcceleratorMode = AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK
+
     private val _runtimeState = MutableStateFlow(EngineRuntimeState())
     override val runtimeState: StateFlow<EngineRuntimeState> = _runtimeState.asStateFlow()
+
+    override val engineKind: RuntimeEngineKind = RuntimeEngineKind.TTS
+
+    private val _lifecycleSnapshot = MutableStateFlow(EngineLifecycleSnapshot(kind = RuntimeEngineKind.TTS))
+    override val lifecycleSnapshot: StateFlow<EngineLifecycleSnapshot> = _lifecycleSnapshot.asStateFlow()
 
     @Volatile
     private var onTtsActivityCallback: (() -> Unit)? = null
 
     override val isEngineLoaded: Boolean
         get() = activeEngine?.isLoaded == true
+
+    fun attachRuntimeKernel(kernel: LocalRuntimeKernel) {
+        runtimeKernel = kernel
+    }
+
+    private fun resolveKernel(): LocalRuntimeKernel? =
+        runtimeKernel ?: runCatching { (context.applicationContext as? AppContainerProvider)?.container?.localRuntimeKernel }.getOrNull()
+
+    private fun updateLifecycle(
+        phase: EngineLifecyclePhase,
+        activeModelId: String? = activeEngine?.takeIf { it.isLoaded }?.modelId,
+        lastSuspendedId: String? = _lifecycleSnapshot.value.lastSuspendedModelId,
+        error: String? = null
+    ) {
+        _lifecycleSnapshot.value = EngineLifecycleSnapshot(
+            kind = RuntimeEngineKind.TTS,
+            phase = phase,
+            activeModelId = activeModelId,
+            lastSuspendedModelId = lastSuspendedId,
+            lastError = error,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        _runtimeState.value = _runtimeState.value.copy(lifecyclePhase = phase)
+    }
 
     override fun supportsRole(role: ModelRole): Boolean = role == ModelRole.TTS
 
@@ -124,13 +166,35 @@ class TtsEngineManager internal constructor(
             ?: error("نموذج ${spec.displayName} مخصص للتعرف على الكلام وليس للنطق الصوتي.")
     }
 
-    private fun releaseActiveLocked(errorMessage: String? = null) {
+    private fun releaseActiveLocked(
+        errorMessage: String? = null,
+        targetPhase: EngineLifecyclePhase = if (errorMessage != null) EngineLifecyclePhase.ERROR else EngineLifecyclePhase.UNLOADED,
+        suspendedModelId: String? = null
+    ) {
+        val prevModelId = activeEngine?.modelId ?: suspendedModelId
+        if (activeEngine != null) {
+            updateLifecycle(
+                phase = EngineLifecyclePhase.RELEASING,
+                activeModelId = prevModelId,
+                lastSuspendedId = _lifecycleSnapshot.value.lastSuspendedModelId,
+                error = errorMessage
+            )
+        }
         activeEngine?.let { prev ->
             runCatching { prev.cancel() }
             runCatching { prev.release() }
         }
         activeEngine = null
-        _runtimeState.value = EngineRuntimeState(lastError = errorMessage)
+        _runtimeState.value = EngineRuntimeState(
+            lastError = errorMessage,
+            lifecyclePhase = targetPhase
+        )
+        updateLifecycle(
+            phase = targetPhase,
+            activeModelId = null,
+            lastSuspendedId = if (targetPhase == EngineLifecyclePhase.SUSPENDED) prevModelId else null,
+            error = errorMessage
+        )
     }
 
     /**
@@ -218,27 +282,43 @@ class TtsEngineManager internal constructor(
 
         val spec = modelCatalog.findById(modelId)
             ?: return Result.failure(IllegalArgumentException("نموذج غير معروف: $modelId").also {
-                _runtimeState.value = EngineRuntimeState(lastError = it.message)
+                _runtimeState.value = EngineRuntimeState(
+                    lastError = it.message,
+                    lifecyclePhase = EngineLifecyclePhase.ERROR
+                )
+                updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = null, error = it.message)
             })
 
         val compat = MemoryDiagnostics.evaluateRuntimeMemoryForLoad(spec, readHardwareInfo())
         if (!compat.isSupported) {
             val msg = compat.detailsAr ?: compat.summaryAr
-            _runtimeState.value = EngineRuntimeState(lastError = msg)
+            _runtimeState.value = EngineRuntimeState(
+                lastError = msg,
+                lifecyclePhase = EngineLifecyclePhase.ERROR
+            )
+            updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = null, error = msg)
             return Result.failure(IllegalStateException(msg))
         }
 
         val modelDir = storageManager.getInstalledModelDir(modelId)
         if (!verifyPackageReady(spec)) {
             val msg = "النموذج ${spec.displayName} غير مثبّت أو فشل فحص سلامة الملفات (SHA-256)."
-            _runtimeState.value = EngineRuntimeState(lastError = msg)
+            _runtimeState.value = EngineRuntimeState(
+                lastError = msg,
+                lifecyclePhase = EngineLifecyclePhase.ERROR
+            )
+            updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = null, error = msg)
             return Result.failure(IllegalStateException(msg))
         }
         if (spec.requiresEspeakData && packageVerifier == null &&
             !storageManager.verifyInstalledPackage(modelCatalog.espeakNgDataSpec, verifyIntegrity = true)
         ) {
             val msg = "بيانات eSpeak-ng المرافقة مفقودة أو تالفة. أعد تنزيل النموذج من شاشة النماذج."
-            _runtimeState.value = EngineRuntimeState(lastError = msg)
+            _runtimeState.value = EngineRuntimeState(
+                lastError = msg,
+                lifecyclePhase = EngineLifecyclePhase.ERROR
+            )
+            updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = null, error = msg)
             return Result.failure(IllegalStateException(msg))
         }
 
@@ -246,8 +326,10 @@ class TtsEngineManager internal constructor(
         _runtimeState.value = _runtimeState.value.copy(
             isLoading = true,
             ramBeforeLoadMb = ramBefore,
-            lastError = null
+            lastError = null,
+            lifecyclePhase = EngineLifecyclePhase.LOADING
         )
+        updateLifecycle(EngineLifecyclePhase.LOADING, activeModelId = spec.id)
 
         val engine = createEngine(spec)
 
@@ -255,6 +337,8 @@ class TtsEngineManager internal constructor(
             val initResult = engine.initialize(spec, modelDir, acceleratorMode)
             if (initResult.isSuccess) {
                 activeEngine = engine
+                lastLoadedModelId = spec.id
+                lastLoadedAcceleratorMode = acceleratorMode
                 val ramAfter = readProcessPssMb()
                 val loadMs = initResult.getOrDefault(0L)
                 _runtimeState.value = EngineRuntimeState(
@@ -269,8 +353,10 @@ class TtsEngineManager internal constructor(
                     ramAfterLoadMb = ramAfter,
                     ramPeakSynthesisMb = ramAfter,
                     isLoading = false,
-                    lastError = null
+                    lastError = null,
+                    lifecyclePhase = EngineLifecyclePhase.READY
                 )
+                updateLifecycle(EngineLifecyclePhase.READY, activeModelId = spec.id)
                 Result.success(engine)
             } else {
                 runCatching { engine.release() }
@@ -283,8 +369,10 @@ class TtsEngineManager internal constructor(
                 _runtimeState.value = EngineRuntimeState(
                     isLoading = false,
                     ramBeforeLoadMb = ramBefore,
-                    lastError = err
+                    lastError = err,
+                    lifecyclePhase = EngineLifecyclePhase.ERROR
                 )
+                updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = null, error = err)
                 Result.failure(cause ?: IllegalStateException(err))
             }
         } catch (oom: OutOfMemoryError) {
@@ -293,8 +381,10 @@ class TtsEngineManager internal constructor(
             _runtimeState.value = EngineRuntimeState(
                 isLoading = false,
                 ramBeforeLoadMb = ramBefore,
-                lastError = msg
+                lastError = msg,
+                lifecyclePhase = EngineLifecyclePhase.ERROR
             )
+            updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = null, error = msg)
             Result.failure(IllegalStateException(msg, oom))
         }
     }
@@ -321,21 +411,25 @@ class TtsEngineManager internal constructor(
 
         return@withLock try {
             onTtsActivityCallback?.invoke()
+            updateLifecycle(EngineLifecyclePhase.RUNNING, activeModelId = engine.modelId)
             val res = engine.synthesize(spokenText, resolvedVoice, speed, locale)
             onTtsActivityCallback?.invoke()
             val peakRam = readProcessPssMb()
             val synth = res.getOrNull()
+            val nextPhase = if (res.isSuccess && engine.isLoaded) EngineLifecyclePhase.READY else if (res.isFailure) EngineLifecyclePhase.ERROR else EngineLifecyclePhase.UNLOADED
             _runtimeState.value = _runtimeState.value.copy(
                 acceleratorLabel = synth?.usedAccelerator ?: engine.activeAccelerator,
                 fellBackToCpu = synth?.fellBackToCpu ?: engine.fellBackToCpu,
                 fallbackReason = synth?.fallbackReason ?: engine.fallbackReason,
                 ramPeakSynthesisMb = maxOf(_runtimeState.value.ramPeakSynthesisMb, peakRam),
-                lastError = res.exceptionOrNull()?.message
+                lastError = res.exceptionOrNull()?.message,
+                lifecyclePhase = nextPhase
             )
+            updateLifecycle(nextPhase, activeModelId = engine.modelId, error = res.exceptionOrNull()?.message)
             res
         } catch (oom: OutOfMemoryError) {
             val msg = "نفدت الذاكرة المتاحة أثناء النطق. تم تفريغ المحرك لحماية التطبيق."
-            releaseActiveLocked(errorMessage = msg)
+            releaseActiveLocked(errorMessage = msg, targetPhase = EngineLifecyclePhase.ERROR)
             Result.failure(IllegalStateException(msg, oom))
         }
     }
@@ -363,7 +457,10 @@ class TtsEngineManager internal constructor(
             val resolvedVoice = voiceId.ifBlank { spec?.defaultVoiceFor(languageCode) ?: "ff_siwis" }
 
             try {
+                onTtsActivityCallback?.invoke()
+                updateLifecycle(EngineLifecyclePhase.RUNNING, activeModelId = engine.modelId)
                 engine.synthesizeStream(spokenText, resolvedVoice, speed, locale).collect { chunk ->
+                    onTtsActivityCallback?.invoke()
                     send(chunk)
                     val peakRam = readProcessPssMb()
                     _runtimeState.value = _runtimeState.value.copy(
@@ -373,18 +470,28 @@ class TtsEngineManager internal constructor(
                         ramPeakSynthesisMb = maxOf(_runtimeState.value.ramPeakSynthesisMb, peakRam)
                     )
                 }
+                if (engine.isLoaded && activeEngine === engine) {
+                    updateLifecycle(EngineLifecyclePhase.READY, activeModelId = engine.modelId)
+                }
             } catch (oom: OutOfMemoryError) {
                 val msg = "نفدت الذاكرة المتاحة أثناء البث الصوتي. تم تفريغ المحرك لحماية التطبيق."
-                releaseActiveLocked(errorMessage = msg)
+                releaseActiveLocked(errorMessage = msg, targetPhase = EngineLifecyclePhase.ERROR)
                 throw IllegalStateException(msg, oom)
             } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
+                if (t is kotlinx.coroutines.CancellationException) {
+                    if (engine.isLoaded && activeEngine === engine) {
+                        updateLifecycle(EngineLifecyclePhase.READY, activeModelId = engine.modelId)
+                    }
+                    throw t
+                }
                 _runtimeState.value = _runtimeState.value.copy(
                     acceleratorLabel = engine.activeAccelerator,
                     fellBackToCpu = engine.fellBackToCpu,
                     fallbackReason = engine.fallbackReason,
-                    lastError = t.message ?: "تعذر بث الجملة صوتياً"
+                    lastError = t.message ?: "تعذر بث الجملة صوتياً",
+                    lifecyclePhase = EngineLifecyclePhase.ERROR
                 )
+                updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = engine.modelId, error = t.message)
                 throw t
             }
         }
@@ -530,6 +637,38 @@ class TtsEngineManager internal constructor(
     override suspend fun releaseActiveEngine() {
         mutex.withLock {
             releaseActiveLocked()
+        }
+    }
+
+    override suspend fun suspendEngine(reason: String?) {
+        mutex.withLock {
+            val targetId = activeEngine?.modelId ?: lastLoadedModelId
+            releaseActiveLocked(
+                errorMessage = reason,
+                targetPhase = EngineLifecyclePhase.SUSPENDED,
+                suspendedModelId = targetId
+            )
+        }
+    }
+
+    override suspend fun releaseEngine() {
+        releaseActiveEngine()
+    }
+
+    override suspend fun recoverFromError(): Result<Unit> {
+        return mutex.withLock {
+            val current = activeEngine
+            if (current != null && current.isLoaded) {
+                updateLifecycle(EngineLifecyclePhase.READY, activeModelId = current.modelId, error = null)
+                return@withLock Result.success(Unit)
+            }
+            val modelToRestore = _lifecycleSnapshot.value.lastSuspendedModelId ?: lastLoadedModelId
+            if (modelToRestore.isNullOrBlank()) {
+                _runtimeState.value = _runtimeState.value.copy(lastError = null, lifecyclePhase = EngineLifecyclePhase.UNLOADED)
+                updateLifecycle(EngineLifecyclePhase.UNLOADED, activeModelId = null, error = null)
+                return@withLock Result.success(Unit)
+            }
+            loadModelLocked(modelToRestore, lastLoadedAcceleratorMode).map { Unit }
         }
     }
 }

@@ -7,6 +7,8 @@ import com.example.contracts.AppContainerProvider
 import com.example.contracts.AudioTranscriptionGateway
 import com.example.contracts.DeviceHardwareProbe
 import com.example.contracts.LibraryContentGateway
+import com.example.contracts.LocalRuntimeKernel
+import com.example.contracts.ManagedEngineLifecycle
 import com.example.contracts.ModelCatalogProvider
 import com.example.contracts.ModelStorageGateway
 import com.example.contracts.RecentActivityGateway
@@ -16,6 +18,8 @@ import com.example.contracts.TaskControls
 import com.example.contracts.TaskCoordinatorGateway
 import com.example.domain.Book
 import com.example.domain.Chapter
+import com.example.domain.EngineLifecyclePhase
+import com.example.domain.EngineLifecycleSnapshot
 import com.example.domain.EngineType
 import com.example.domain.LocalTaskPriority
 import com.example.domain.LocalTaskType
@@ -23,6 +27,7 @@ import com.example.domain.MemoryDiagnostics
 import com.example.domain.ModelRole
 import com.example.domain.ModelSpec
 import com.example.domain.RecentActivity
+import com.example.domain.RuntimeEngineKind
 import com.example.domain.Sentence
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.TranscriptionRuntimeState
@@ -57,8 +62,10 @@ class SpeechTranscriptionManager internal constructor(
     private val recognitionEngine: SpeechRecognitionEngine,
     private val audioDecoder: (File) -> DecodedMonoAudio = AudioDecoder::decodeFileToMono16k,
     private val packageVerifier: ((ModelSpec) -> Boolean)? = null,
-    private val hardwareProbe: DeviceHardwareProbe? = null
-) : AudioTranscriptionGateway {
+    private val hardwareProbe: DeviceHardwareProbe? = null,
+    @Volatile
+    private var runtimeKernel: LocalRuntimeKernel? = null
+) : AudioTranscriptionGateway, ManagedEngineLifecycle {
 
     constructor(
         context: Context,
@@ -101,16 +108,51 @@ class SpeechTranscriptionManager internal constructor(
     private val mutex = Mutex()
 
     @Volatile
+    private var lastLoadedAsrSpec: ModelSpec? = null
+
+    @Volatile
+    private var lastLoadedLanguageCode: String = "fr"
+
+    @Volatile
     private var activityCallback: (() -> Unit)? = null
 
     private val _state = MutableStateFlow(TranscriptionRuntimeState())
     override val state: StateFlow<TranscriptionRuntimeState> = _state.asStateFlow()
+
+    override val engineKind: RuntimeEngineKind = RuntimeEngineKind.ASR
+
+    private val _lifecycleSnapshot = MutableStateFlow(EngineLifecycleSnapshot(kind = RuntimeEngineKind.ASR))
+    override val lifecycleSnapshot: StateFlow<EngineLifecycleSnapshot> = _lifecycleSnapshot.asStateFlow()
 
     override val isAsrLoaded: Boolean
         get() = recognitionEngine.isLoaded
 
     override val isTranscribing: Boolean
         get() = _state.value.isTranscribing
+
+    fun attachRuntimeKernel(kernel: LocalRuntimeKernel) {
+        runtimeKernel = kernel
+    }
+
+    private fun resolveKernel(): LocalRuntimeKernel? =
+        runtimeKernel ?: runCatching { (context.applicationContext as? AppContainerProvider)?.container?.localRuntimeKernel }.getOrNull()
+
+    private fun updateLifecycle(
+        phase: EngineLifecyclePhase,
+        activeModelId: String? = recognitionEngine.loadedModelId,
+        lastSuspendedId: String? = _lifecycleSnapshot.value.lastSuspendedModelId,
+        error: String? = null
+    ) {
+        _lifecycleSnapshot.value = EngineLifecycleSnapshot(
+            kind = RuntimeEngineKind.ASR,
+            phase = phase,
+            activeModelId = activeModelId,
+            lastSuspendedModelId = lastSuspendedId,
+            lastError = error,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        _state.value = _state.value.copy(lifecyclePhase = phase)
+    }
 
     override fun supportsRole(role: ModelRole): Boolean = role == ModelRole.ASR
 
@@ -242,15 +284,34 @@ class SpeechTranscriptionManager internal constructor(
                 val decoded = audioDecoder(destAudioFile)
 
                 onProgress(0.28f, "تحميل نموذج التفريغ الصوتي محلياً...")
-                _state.value = _state.value.copy(progress = 0.28f, statusMessage = "تحميل نموذج التفريغ...")
+                _state.value = _state.value.copy(
+                    progress = 0.28f,
+                    statusMessage = "تحميل نموذج التفريغ...",
+                    lifecyclePhase = EngineLifecyclePhase.LOADING
+                )
+
+                resolveKernel()?.prepareExecution(
+                    kind = RuntimeEngineKind.ASR,
+                    requiredSpec = asrSpec,
+                    isInteractive = false
+                )?.getOrThrow()
 
                 val segments = segmentSpeechWindows(decoded.samples16k, AudioDecoder.TARGET_SAMPLE_RATE)
                 val transcriptChunks = mutableListOf<String>()
 
                 mutex.withLock {
                     activityCallback?.invoke()
-                    recognitionEngine.ensureLoaded(asrSpec, normLang).getOrThrow()
-                    _state.value = _state.value.copy(loadedAsrModelId = asrSpec.id)
+                    if (!recognitionEngine.isLoaded || recognitionEngine.loadedModelId != asrSpec.id) {
+                        updateLifecycle(EngineLifecyclePhase.LOADING, activeModelId = asrSpec.id)
+                        recognitionEngine.ensureLoaded(asrSpec, normLang).getOrThrow()
+                    }
+                    lastLoadedAsrSpec = asrSpec
+                    lastLoadedLanguageCode = normLang
+                    _state.value = _state.value.copy(
+                        loadedAsrModelId = asrSpec.id,
+                        lifecyclePhase = EngineLifecyclePhase.RUNNING
+                    )
+                    updateLifecycle(EngineLifecyclePhase.RUNNING, activeModelId = asrSpec.id)
                     segments.forEachIndexed { idx, segmentSamples ->
                         if (!currentCoroutineContext().isActive) {
                             throw CancellationException("Cancelled")
@@ -267,6 +328,9 @@ class SpeechTranscriptionManager internal constructor(
                             transcriptChunks.add(recognized)
                         }
                         activityCallback?.invoke()
+                    }
+                    if (recognitionEngine.isLoaded) {
+                        updateLifecycle(EngineLifecyclePhase.READY, activeModelId = recognitionEngine.loadedModelId)
                     }
                 }
 
@@ -325,11 +389,12 @@ class SpeechTranscriptionManager internal constructor(
                 copiedSuccessfully = true
                 _state.value = TranscriptionRuntimeState(
                     isTranscribing = false,
-                    loadedAsrModelId = asrSpec.id,
+                    loadedAsrModelId = if (recognitionEngine.isLoaded) asrSpec.id else null,
                     activeFileTitle = title,
                     progress = 1f,
                     statusMessage = "اكتمل التفريغ الصوتي وحُفظ في مكتبتك.",
-                    lastCompletedBookId = bookId
+                    lastCompletedBookId = bookId,
+                    lifecyclePhase = if (recognitionEngine.isLoaded) EngineLifecyclePhase.READY else EngineLifecyclePhase.UNLOADED
                 )
                 book
             } finally {
@@ -339,25 +404,102 @@ class SpeechTranscriptionManager internal constructor(
             }
         }.onFailure { err ->
             if (err !is CancellationException) {
+                val msg = err.message ?: "تعذر تفريغ الملف الصوتي"
                 _state.value = _state.value.copy(
                     isTranscribing = false,
-                    lastError = err.message ?: "تعذر تفريغ الملف الصوتي"
+                    lastError = msg,
+                    lifecyclePhase = EngineLifecyclePhase.ERROR
                 )
+                updateLifecycle(EngineLifecyclePhase.ERROR, error = msg)
             } else {
-                _state.value = _state.value.copy(isTranscribing = false, statusMessage = "تم إلغاء التفريغ")
+                val fallbackPhase = if (recognitionEngine.isLoaded) EngineLifecyclePhase.READY else EngineLifecyclePhase.UNLOADED
+                _state.value = _state.value.copy(
+                    isTranscribing = false,
+                    statusMessage = "تم إلغاء التفريغ",
+                    lifecyclePhase = fallbackPhase
+                )
+                updateLifecycle(fallbackPhase)
             }
         }
     }
 
     override suspend fun releaseActiveEngine() {
         mutex.withLock {
+            if (recognitionEngine.isLoaded) {
+                updateLifecycle(EngineLifecyclePhase.RELEASING, activeModelId = recognitionEngine.loadedModelId)
+            }
             recognitionEngine.release()
-            _state.value = _state.value.copy(loadedAsrModelId = null)
+            _state.value = _state.value.copy(
+                loadedAsrModelId = null,
+                lifecyclePhase = EngineLifecyclePhase.UNLOADED
+            )
+            updateLifecycle(EngineLifecyclePhase.UNLOADED, activeModelId = null, lastSuspendedId = null)
+        }
+    }
+
+    override suspend fun suspendEngine(reason: String?) {
+        mutex.withLock {
+            val prevModelId = recognitionEngine.loadedModelId ?: lastLoadedAsrSpec?.id
+            if (recognitionEngine.isLoaded) {
+                updateLifecycle(EngineLifecyclePhase.RELEASING, activeModelId = prevModelId)
+            }
+            recognitionEngine.release()
+            _state.value = _state.value.copy(
+                loadedAsrModelId = null,
+                statusMessage = reason ?: _state.value.statusMessage,
+                lifecyclePhase = EngineLifecyclePhase.SUSPENDED
+            )
+            updateLifecycle(
+                phase = EngineLifecyclePhase.SUSPENDED,
+                activeModelId = null,
+                lastSuspendedId = prevModelId,
+                error = reason
+            )
+        }
+    }
+
+    override suspend fun releaseEngine() {
+        releaseActiveEngine()
+    }
+
+    override suspend fun recoverFromError(): Result<Unit> {
+        return mutex.withLock {
+            if (recognitionEngine.isLoaded) {
+                updateLifecycle(EngineLifecyclePhase.READY, activeModelId = recognitionEngine.loadedModelId, error = null)
+                return@withLock Result.success(Unit)
+            }
+            val spec = lastLoadedAsrSpec
+            if (spec == null) {
+                _state.value = _state.value.copy(lastError = null, lifecyclePhase = EngineLifecyclePhase.UNLOADED)
+                updateLifecycle(EngineLifecyclePhase.UNLOADED, activeModelId = null, error = null)
+                return@withLock Result.success(Unit)
+            }
+            updateLifecycle(EngineLifecyclePhase.LOADING, activeModelId = spec.id)
+            val res = recognitionEngine.ensureLoaded(spec, lastLoadedLanguageCode)
+            if (res.isSuccess) {
+                _state.value = _state.value.copy(
+                    loadedAsrModelId = spec.id,
+                    lastError = null,
+                    lifecyclePhase = EngineLifecyclePhase.READY
+                )
+                updateLifecycle(EngineLifecyclePhase.READY, activeModelId = spec.id, error = null)
+            } else {
+                val msg = res.exceptionOrNull()?.message ?: "تعذر استعادة محرك التفريغ الصوتي"
+                _state.value = _state.value.copy(lastError = msg, lifecyclePhase = EngineLifecyclePhase.ERROR)
+                updateLifecycle(EngineLifecyclePhase.ERROR, activeModelId = null, error = msg)
+            }
+            res
         }
     }
 
     private fun cancelCurrentState() {
-        _state.value = _state.value.copy(isTranscribing = false, statusMessage = "تم إلغاء التفريغ")
+        val fallbackPhase = if (recognitionEngine.isLoaded) EngineLifecyclePhase.READY else EngineLifecyclePhase.UNLOADED
+        _state.value = _state.value.copy(
+            isTranscribing = false,
+            statusMessage = "تم إلغاء التفريغ",
+            lifecyclePhase = fallbackPhase
+        )
+        updateLifecycle(fallbackPhase)
     }
 
     private fun resolveUriDisplayNameAndSize(uri: Uri): Pair<String, Long> {

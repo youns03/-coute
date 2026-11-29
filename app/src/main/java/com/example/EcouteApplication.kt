@@ -11,6 +11,7 @@ import com.example.models.ModelRepository
 import com.example.models.ModelStorageManager
 import com.example.runtime.LocalTaskCoordinator
 import com.example.runtime.RuntimeMemoryGovernor
+import com.example.runtime.UnifiedLocalRuntime
 import com.example.transcription.SpeechTranscriptionManager
 import com.example.translation.FileTranslationRepository
 import com.example.translation.TranslationEngineManager
@@ -37,6 +38,8 @@ class EcouteApplication : Application(), AppContainerProvider {
         get() = internalContainer.speechTranscriptionManager
     val memoryGovernor: RuntimeMemoryGovernor
         get() = internalContainer.memoryGovernor
+    val localRuntimeKernel: UnifiedLocalRuntime
+        get() = internalContainer.localRuntimeKernel
     val modelRepository: ModelRepository
         get() = internalContainer.modelRepository
     val libraryRepository: LibraryRepository

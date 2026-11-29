@@ -19,6 +19,7 @@ interface AppContainer {
     val ttsEngineManager: TtsRuntimeGateway
     val speechTranscriptionManager: AudioTranscriptionGateway
     val memoryGovernor: MemoryGovernorGateway
+    val localRuntimeKernel: LocalRuntimeKernel
     val modelRepository: ModelRepositoryGateway
     val libraryRepository: LibraryContentGateway
     val translationEngineManager: TranslationGateway

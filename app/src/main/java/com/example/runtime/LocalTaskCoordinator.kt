@@ -8,6 +8,7 @@ import com.example.domain.LocalTaskPriority
 import com.example.domain.LocalTaskStatus
 import com.example.domain.LocalTaskType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,15 +18,109 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
+import java.util.PriorityQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Priority-aware mutex guaranteeing that at most one heavy native inference task runs at a time,
+ * while scheduling waiting tasks strictly by [LocalTaskPriority] (INTERACTIVE -> HIGH -> NORMAL -> BACKGROUND)
+ * rather than FIFO.
+ */
+internal class PriorityHeavyInferenceLock {
+    private data class Waiter(
+        val priorityRank: Int,
+        val sequence: Long,
+        val signal: CompletableDeferred<Unit>
+    ) : Comparable<Waiter> {
+        override fun compareTo(other: Waiter): Int {
+            val rankCmp = priorityRank.compareTo(other.priorityRank)
+            return if (rankCmp != 0) rankCmp else sequence.compareTo(other.sequence)
+        }
+    }
+
+    private val lock = Any()
+    private val seqGen = AtomicLong(0L)
+    private val waiters = PriorityQueue<Waiter>()
+
+    @Volatile
+    private var held = false
+
+    val isLocked: Boolean
+        get() = held
+
+    suspend fun acquire(priority: LocalTaskPriority) {
+        var waiter: Waiter? = null
+        synchronized(lock) {
+            if (!held) {
+                held = true
+                return
+            }
+            val w = Waiter(
+                priorityRank = priority.rank,
+                sequence = seqGen.incrementAndGet(),
+                signal = CompletableDeferred()
+            )
+            waiters.add(w)
+            waiter = w
+        }
+
+        val pending = waiter!!
+        try {
+            pending.signal.await()
+        } catch (ce: CancellationException) {
+            var shouldPassToNext = false
+            synchronized(lock) {
+                if (!waiters.remove(pending) && pending.signal.isCompleted && !pending.signal.isCancelled) {
+                    // Ownership was already transferred to us right as cancellation happened.
+                    shouldPassToNext = true
+                }
+            }
+            if (shouldPassToNext) {
+                release()
+            }
+            throw ce
+        }
+    }
+
+    fun release() {
+        while (true) {
+            val next: Waiter? = synchronized(lock) {
+                var candidate = waiters.poll()
+                while (candidate != null && !candidate.signal.isActive) {
+                    candidate = waiters.poll()
+                }
+                if (candidate == null) {
+                    held = false
+                }
+                candidate
+            }
+            if (next == null) return
+            if (next.signal.complete(Unit)) {
+                return
+            }
+        }
+    }
+
+    suspend inline fun <T> withPriorityLock(
+        priority: LocalTaskPriority,
+        block: () -> T
+    ): T {
+        acquire(priority)
+        return try {
+            block()
+        } finally {
+            release()
+        }
+    }
+}
 
 /**
  * Unified local task orchestrator coordinating TTS playback, file translation,
  * offline ASR audio transcription, model downloads, and benchmarks.
  *
- * Enforces priority ordering, prevents simultaneous heavy native inference bursts
- * from exhausting device RAM, and gives UI screens a single observable control surface.
+ * Enforces priority-ordered heavy inference admission so interactive playback/actions always
+ * take precedence over background work, and gives UI screens a single observable control surface.
  */
 class LocalTaskCoordinator(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -33,16 +128,12 @@ class LocalTaskCoordinator(
     private val _tasks = MutableStateFlow<List<LocalTaskEntry>>(emptyList())
     override val tasks: StateFlow<List<LocalTaskEntry>> = _tasks.asStateFlow()
 
-    private val heavyInferenceMutex = Mutex()
+    private val heavyInferenceLock = PriorityHeavyInferenceLock()
     private val runningJobs = ConcurrentHashMap<String, Job>()
     private val taskControls = ConcurrentHashMap<String, TaskControls>()
     private val taskBlocks = ConcurrentHashMap<String, suspend (TaskProgressReporter) -> Unit>()
+    private val taskHeavyLockFlags = ConcurrentHashMap<String, Boolean>()
 
-    /**
-     * Launches a coroutine-backed heavy or background task under centralized orchestration.
-     * If [requiresHeavyInferenceLock] is true, it waits politely for other heavy native tasks
-     * so Sherpa ASR + TTS benchmarks + heavy processing never double-allocate peak native RAM.
-     */
     override fun launchManagedTask(
         id: String,
         type: LocalTaskType,
@@ -57,6 +148,7 @@ class LocalTaskCoordinator(
         runningJobs[id]?.cancel()
         taskBlocks[id] = block
         taskControls[id] = controls
+        taskHeavyLockFlags[id] = requiresHeavyInferenceLock
 
         upsertEntry(
             LocalTaskEntry(
@@ -85,34 +177,30 @@ class LocalTaskCoordinator(
                 }
             }
 
+            var lockAcquired = false
             try {
                 if (requiresHeavyInferenceLock) {
-                    heavyInferenceMutex.lock()
+                    heavyInferenceLock.acquire(priority)
+                    lockAcquired = true
                 }
-                try {
-                    updateEntry(id) {
+                updateEntry(id) {
+                    it.copy(
+                        status = LocalTaskStatus.RUNNING,
+                        errorMessage = null,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+                block(reporter)
+                updateEntry(id) {
+                    if (it.status == LocalTaskStatus.CANCELLED || it.status == LocalTaskStatus.PAUSED) {
+                        it
+                    } else {
                         it.copy(
-                            status = LocalTaskStatus.RUNNING,
+                            status = LocalTaskStatus.COMPLETED,
+                            progress = 1f,
                             errorMessage = null,
                             updatedAt = System.currentTimeMillis()
                         )
-                    }
-                    block(reporter)
-                    updateEntry(id) {
-                        if (it.status == LocalTaskStatus.CANCELLED || it.status == LocalTaskStatus.PAUSED) {
-                            it
-                        } else {
-                            it.copy(
-                                status = LocalTaskStatus.COMPLETED,
-                                progress = 1f,
-                                errorMessage = null,
-                                updatedAt = System.currentTimeMillis()
-                            )
-                        }
-                    }
-                } finally {
-                    if (requiresHeavyInferenceLock && heavyInferenceMutex.isLocked) {
-                        runCatching { heavyInferenceMutex.unlock() }
                     }
                 }
             } catch (_: CancellationException) {
@@ -132,16 +220,15 @@ class LocalTaskCoordinator(
                     )
                 }
             } finally {
+                if (lockAcquired) {
+                    heavyInferenceLock.release()
+                }
                 runningJobs.remove(id)
             }
         }
         runningJobs[id] = job
     }
 
-    /**
-     * Registers or updates an externally driven workflow (such as foreground AudioPlaybackController
-     * or WorkManager-driven downloads/file translations) in the unified task ledger.
-     */
     override fun upsertExternalTask(
         entry: LocalTaskEntry,
         controls: TaskControls?
@@ -180,6 +267,29 @@ class LocalTaskCoordinator(
         }
     }
 
+    /**
+     * Politely pauses active pausable background/normal tasks ranked below [minPriority]
+     * to free CPU/RAM headroom for interactive foreground operations.
+     */
+    suspend fun pauseTasksBelowPriority(minPriority: LocalTaskPriority, reason: String): Int {
+        var pausedCount = 0
+        val candidates = _tasks.value.filter {
+            it.isActive && it.priority.rank > minPriority.rank && taskControls[it.id]?.onPause != null
+        }
+        for (task in candidates) {
+            runCatching { taskControls[task.id]?.onPause?.invoke() }
+            updateEntry(task.id) {
+                it.copy(
+                    status = LocalTaskStatus.PAUSED,
+                    subtitle = reason,
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+            pausedCount++
+        }
+        return pausedCount
+    }
+
     override suspend fun resumeTask(id: String) {
         val ctrl = taskControls[id]
         if (ctrl?.onResume != null) {
@@ -194,6 +304,7 @@ class LocalTaskCoordinator(
             title = current.title,
             subtitle = current.subtitle,
             priority = current.priority,
+            requiresHeavyInferenceLock = taskHeavyLockFlags[id] ?: true,
             canCancel = current.canCancel,
             controls = ctrl ?: TaskControls(),
             block = block
@@ -224,6 +335,7 @@ class LocalTaskCoordinator(
             title = current.title,
             subtitle = "إعادة المحاولة...",
             priority = current.priority,
+            requiresHeavyInferenceLock = taskHeavyLockFlags[id] ?: true,
             canCancel = current.canCancel,
             controls = ctrl ?: TaskControls(),
             block = block
@@ -233,6 +345,7 @@ class LocalTaskCoordinator(
     override fun dismissTask(id: String) {
         taskControls.remove(id)
         taskBlocks.remove(id)
+        taskHeavyLockFlags.remove(id)
         _tasks.update { list -> list.filterNot { it.id == id } }
     }
 
@@ -241,11 +354,12 @@ class LocalTaskCoordinator(
         currentIdsToDrop.forEach { id ->
             taskControls.remove(id)
             taskBlocks.remove(id)
+            taskHeavyLockFlags.remove(id)
         }
         _tasks.update { list -> list.filterNot { it.isTerminal } }
     }
 
-    override fun hasActiveHeavyInference(): Boolean = heavyInferenceMutex.isLocked
+    override fun hasActiveHeavyInference(): Boolean = heavyInferenceLock.isLocked
 
     private fun upsertEntry(entry: LocalTaskEntry) {
         _tasks.update { list ->

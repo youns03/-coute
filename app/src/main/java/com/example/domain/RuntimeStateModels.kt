@@ -46,11 +46,37 @@ data class LocalTaskEntry(
             status == LocalTaskStatus.CANCELLED
 }
 
+enum class EngineLifecyclePhase {
+    UNLOADED,
+    LOADING,
+    READY,
+    RUNNING,
+    SUSPENDED,
+    ERROR,
+    RELEASING
+}
+
+enum class RuntimeEngineKind {
+    TTS,
+    ASR,
+    TRANSLATION
+}
+
+data class EngineLifecycleSnapshot(
+    val kind: RuntimeEngineKind,
+    val phase: EngineLifecyclePhase = EngineLifecyclePhase.UNLOADED,
+    val activeModelId: String? = null,
+    val lastSuspendedModelId: String? = null,
+    val lastError: String? = null,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
 data class MemoryGovernorSnapshot(
     val processPssMb: Float = 0f,
     val availableRamMb: Long = 0L,
     val isTtsEngineLoaded: Boolean = false,
     val isAsrEngineLoaded: Boolean = false,
+    val isTranslationEngineLoaded: Boolean = false,
     val lastCleanupReason: String? = null,
     val lastCleanupAtMs: Long = 0L
 )
@@ -89,7 +115,8 @@ data class EngineRuntimeState(
     val ramAfterLoadMb: Float = 0f,
     val ramPeakSynthesisMb: Float = 0f,
     val isLoading: Boolean = false,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val lifecyclePhase: EngineLifecyclePhase = EngineLifecyclePhase.UNLOADED
 )
 
 data class TranscriptionRuntimeState(
@@ -99,7 +126,8 @@ data class TranscriptionRuntimeState(
     val progress: Float = 0f,
     val statusMessage: String = "",
     val lastError: String? = null,
-    val lastCompletedBookId: String? = null
+    val lastCompletedBookId: String? = null,
+    val lifecyclePhase: EngineLifecyclePhase = EngineLifecyclePhase.UNLOADED
 )
 
 enum class PlaybackStatus {
