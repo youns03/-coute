@@ -231,8 +231,7 @@ class RuntimeClosureIntegrationTest {
 
         try {
             val importOutcome = libraryRepo.importBookChecked(Uri.fromFile(tempBook)).getOrThrow()
-            assertTrue(importOutcome is BookImportOutcome.Imported)
-            val book = (importOutcome as BookImportOutcome.Imported).book
+            val book = importOutcome.book
 
             val coordinator = ReadingSessionCoordinator(
                 scope = runtimeScope,
@@ -249,9 +248,11 @@ class RuntimeClosureIntegrationTest {
             val firstSentence = coordinator.readerState.value.sentences.first()
             coordinator.toggleOrTranslateSentence(firstSentence)
             awaitCondition {
-                db.bookDao().getSentenceById(firstSentence.id)?.cachedArabicTranslation?.isNotBlank() == true
+                db.bookDao().getChapterSentences(firstSentence.bookId, firstSentence.chapterIndex)
+                    .firstOrNull { it.id == firstSentence.id }?.cachedArabicTranslation?.isNotBlank() == true
             }
-            val translated = db.bookDao().getSentenceById(firstSentence.id)!!.cachedArabicTranslation!!
+            val translated = db.bookDao().getChapterSentences(firstSentence.bookId, firstSentence.chapterIndex)
+                .first { it.id == firstSentence.id }.cachedArabicTranslation!!
             assertTrue(translated.startsWith("AR["))
             assertEquals(EngineLifecyclePhase.READY, translationManager.lifecycleSnapshot.value.phase)
 
@@ -397,7 +398,7 @@ class RuntimeClosureIntegrationTest {
             )
         }
         try {
-            val imported = (libraryRepo.importBookChecked(Uri.fromFile(tempBook)).getOrThrow() as BookImportOutcome.Imported).book
+            val imported = libraryRepo.importBookChecked(Uri.fromFile(tempBook)).getOrThrow().book
             val coordinator = ReadingSessionCoordinator(
                 scope = runtimeScope,
                 libraryContentGateway = libraryRepo,
@@ -706,8 +707,8 @@ class RuntimeClosureIntegrationTest {
             completedChunks = 1
         )
         val chunks = listOf(
-            TranslationChunk(id = 1L, jobId = "yield_job", chunkIndex = 0, paragraphIndex = 0, originalText = "A", translatedText = "أ", status = "COMPLETED"),
-            TranslationChunk(id = 2L, jobId = "yield_job", chunkIndex = 1, paragraphIndex = 1, originalText = "B", translatedText = null, status = "PENDING")
+            TranslationChunk(id = 1L, jobId = "yield_job", chunkIndex = 0, paragraphIndex = 0, originalText = "A", translatedText = "أ", isCompleted = true),
+            TranslationChunk(id = 2L, jobId = "yield_job", chunkIndex = 1, paragraphIndex = 1, originalText = "B", translatedText = null, isCompleted = false)
         )
         jobStore.insertJobWithChunks(job, chunks)
 
