@@ -241,6 +241,8 @@ class RuntimeClosureIntegrationTest {
                 playbackGateway = playbackController,
                 runtimeKernel = runtimeKernel
             )
+            // StateFlow uses WhileSubscribed; mirror the ReaderScreen collector in this integration test.
+            val readerStateCollector = runtimeScope.launch { coordinator.readerState.collect { } }
             coordinator.openBook(book.id)
             awaitCondition { coordinator.readerState.value.book?.id == book.id && coordinator.readerState.value.sentences.isNotEmpty() }
 
@@ -407,6 +409,8 @@ class RuntimeClosureIntegrationTest {
                 playbackGateway = playbackController,
                 runtimeKernel = runtimeKernel
             )
+            // StateFlow uses WhileSubscribed; mirror the ReaderScreen collector in this integration test.
+            val readerStateCollector = runtimeScope.launch { coordinator.readerState.collect { } }
             coordinator.openBook(imported.id)
             awaitCondition { coordinator.readerState.value.sentences.isNotEmpty() }
 
