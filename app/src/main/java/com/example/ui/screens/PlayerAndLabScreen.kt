@@ -81,17 +81,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.audio.PlaybackStatus
-import com.example.audio.PlaybackUiState
-import com.example.data.BenchmarkReportEntity
-import com.example.data.BookEntity
-import com.example.data.UserSettings
 import com.example.domain.BenchmarkCorpus
 import com.example.domain.BenchmarkItem
+import com.example.domain.BenchmarkLabUiState
+import com.example.domain.BenchmarkReport
+import com.example.domain.Book
+import com.example.domain.EngineRuntimeState
 import com.example.domain.ModelInstallStatus
 import com.example.domain.ModelRole
-import com.example.models.ModelUiEntry
-import com.example.tts.EngineRuntimeState
+import com.example.domain.ModelUiEntry
+import com.example.domain.PlaybackStatus
+import com.example.domain.PlaybackUiState
+import com.example.domain.UserSettings
 import com.example.ui.components.AcousticWaveIndicator
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.BookCoverArtwork
@@ -101,17 +102,16 @@ import com.example.ui.theme.EditorialDisplayFamily
 import com.example.ui.theme.FrenchSerifFamily
 import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.StudioMonoFamily
-import com.example.ui.viewmodel.BenchmarkLabUiState
 
 @Composable
 fun PlayerAndLabScreen(
     playbackState: PlaybackUiState,
-    activeBook: BookEntity?,
+    activeBook: Book?,
     engineState: EngineRuntimeState,
     settings: UserSettings,
     models: List<ModelUiEntry>,
     labState: BenchmarkLabUiState,
-    reports: List<BenchmarkReportEntity>,
+    reports: List<BenchmarkReport>,
     onTogglePlayPause: () -> Unit,
     onStop: () -> Unit,
     onNext: () -> Unit,
@@ -205,7 +205,7 @@ fun PlayerAndLabScreen(
 @Composable
 private fun PlayerTabContent(
     playbackState: PlaybackUiState,
-    activeBook: BookEntity?,
+    activeBook: Book?,
     engineState: EngineRuntimeState,
     settings: UserSettings,
     models: List<ModelUiEntry>,
@@ -698,7 +698,7 @@ private fun TelemetryTile(
 private fun AudioLabTabContent(
     models: List<ModelUiEntry>,
     labState: BenchmarkLabUiState,
-    reports: List<BenchmarkReportEntity>,
+    reports: List<BenchmarkReport>,
     onRunSingle: (String, BenchmarkItem, Float) -> Unit,
     onRunFullSuite: () -> Unit,
     onPlayWav: (String) -> Unit,

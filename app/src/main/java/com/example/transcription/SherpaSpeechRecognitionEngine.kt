@@ -1,7 +1,9 @@
 package com.example.transcription
 
 import android.content.Context
+import com.example.contracts.AppContainerProvider
 import com.example.contracts.AsrResolvedFiles
+import com.example.contracts.DeviceHardwareProbe
 import com.example.contracts.ModelStorageGateway
 import com.example.contracts.SpeechRecognitionEngine
 import com.example.domain.MemoryDiagnostics
@@ -26,17 +28,34 @@ interface OfflineAsrSession {
 class SherpaSpeechRecognitionEngine internal constructor(
     private val context: Context,
     private val storageManager: ModelStorageGateway,
-    private val sessionFactory: ((ModelSpec, AsrResolvedFiles, String) -> OfflineAsrSession)? = null
+    private val sessionFactory: ((ModelSpec, AsrResolvedFiles, String) -> OfflineAsrSession)? = null,
+    private val hardwareProbe: DeviceHardwareProbe? = null
 ) : SpeechRecognitionEngine {
 
     constructor(
         context: Context,
-        storageManager: ModelStorageGateway
+        storageManager: ModelStorageGateway,
+        hardwareProbe: DeviceHardwareProbe? = null
     ) : this(
         context = context,
         storageManager = storageManager,
-        sessionFactory = null
+        sessionFactory = null,
+        hardwareProbe = hardwareProbe
     )
+
+    private fun readHardwareInfo() =
+        (hardwareProbe ?: runCatching { (context.applicationContext as? AppContainerProvider)?.container?.hardwareProbe }.getOrNull())
+            ?.getDeviceHardwareInfo()
+            ?: com.example.domain.DeviceHardwareInfo(
+                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                primaryAbi = android.os.Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown",
+                supportedAbis = android.os.Build.SUPPORTED_ABIS?.toList().orEmpty(),
+                is64BitSupported = android.os.Build.SUPPORTED_ABIS?.any { it.contains("64") } == true,
+                totalRamMb = 0L,
+                availableRamMb = 0L,
+                androidVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
+                sdkInt = android.os.Build.VERSION.SDK_INT
+            )
 
     private val mutex = Mutex()
 
@@ -59,7 +78,7 @@ class SherpaSpeechRecognitionEngine internal constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 runCatching {
-                    val compat = MemoryDiagnostics.evaluateRuntimeMemoryForLoad(spec, context)
+                    val compat = MemoryDiagnostics.evaluateRuntimeMemoryForLoad(spec, readHardwareInfo())
                     if (!compat.isSupported) error(compat.detailsAr ?: compat.summaryAr)
 
                     val paths = storageManager.resolveAsrPaths(extractedDir)

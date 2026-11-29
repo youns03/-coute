@@ -1,10 +1,5 @@
 package com.example.domain
 
-import android.app.ActivityManager
-import android.content.Context
-import android.os.Build
-import android.os.Debug
-
 data class DeviceHardwareInfo(
     val deviceModel: String,
     val primaryAbi: String,
@@ -21,37 +16,6 @@ object MemoryDiagnostics {
     private const val WARN_AVAILABLE_RAM_KOKORO_MB = 700L
     private const val MIN_SAFE_AVAILABLE_RAM_PIPER_MB = 140L
     private const val WARN_AVAILABLE_RAM_PIPER_MB = 280L
-
-    fun getProcessPssMb(context: Context): Float {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val pid = android.os.Process.myPid()
-        val memInfos = am?.getProcessMemoryInfo(intArrayOf(pid))
-        val pssKb = memInfos?.firstOrNull()?.totalPss ?: (Debug.getNativeHeapAllocatedSize() / 1024L).toInt()
-        return pssKb / 1024f
-    }
-
-    fun getDeviceHardwareInfo(context: Context): DeviceHardwareInfo {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        am?.getMemoryInfo(memInfo)
-        val totalRamMb = memInfo.totalMem / (1024L * 1024L)
-        val availableRamMb = memInfo.availMem / (1024L * 1024L)
-        val supportedAbis = Build.SUPPORTED_ABIS?.toList().orEmpty()
-        val is64Bit = supportedAbis.any { it.contains("64") }
-        return DeviceHardwareInfo(
-            deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-            primaryAbi = supportedAbis.firstOrNull() ?: "unknown",
-            supportedAbis = supportedAbis,
-            is64BitSupported = is64Bit,
-            totalRamMb = totalRamMb,
-            availableRamMb = availableRamMb,
-            androidVersion = Build.VERSION.RELEASE ?: "unknown",
-            sdkInt = Build.VERSION.SDK_INT
-        )
-    }
-
-    fun evaluateModelCompatibility(spec: ModelSpec, context: Context): ModelCompatibilityReport =
-        evaluateModelCompatibility(spec, getDeviceHardwareInfo(context))
 
     fun evaluateModelCompatibility(spec: ModelSpec, hw: DeviceHardwareInfo): ModelCompatibilityReport {
         if (hw.sdkInt < spec.minSdkRequired) {
@@ -100,9 +64,6 @@ object MemoryDiagnostics {
             summaryAr = "متوافق مع جهازك (${hw.primaryAbi} • API ${hw.sdkInt})"
         )
     }
-
-    fun evaluateRuntimeMemoryForLoad(spec: ModelSpec, context: Context): ModelCompatibilityReport =
-        evaluateRuntimeMemoryForLoad(spec, getDeviceHardwareInfo(context))
 
     fun evaluateRuntimeMemoryForLoad(spec: ModelSpec, hw: DeviceHardwareInfo): ModelCompatibilityReport {
         val staticReport = evaluateModelCompatibility(spec, hw)

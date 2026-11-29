@@ -76,15 +76,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.ByteSizeFormatter
+import com.example.domain.MemoryGovernorSnapshot
 import com.example.domain.ModelCompatibilityStatus
 import com.example.domain.ModelInstallStatus
 import com.example.domain.ModelRole
+import com.example.domain.ModelUiEntry
 import com.example.domain.StorageBreakdown
-import com.example.models.ModelUiEntry
-import com.example.runtime.MemoryGovernorSnapshot
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationManagerUiState
-import com.example.translation.TranslationPackStatus
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationManagerUiState
+import com.example.domain.TranslationPackStatus
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.MonospaceMetricPill
@@ -344,7 +345,7 @@ fun ModelManagerScreen(
                                     )
                                 }
                                 Text(
-                                    text = "حجم APK: ${formatBytes(storage.apkBytes)} • المكتبات الأصلية: ${formatBytes(storage.nativeLibsEstimateBytes)}",
+                                    text = "حجم APK: ${ByteSizeFormatter.formatBytes(storage.apkBytes)} • المكتبات الأصلية: ${ByteSizeFormatter.formatBytes(storage.nativeLibsEstimateBytes)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -446,7 +447,7 @@ private fun StorageSummaryCard(storage: StorageBreakdown, onRefresh: () -> Unit)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MonospaceMetricPill(
-                        text = "FREE ${formatBytes(storage.freeDeviceBytes)}",
+                        text = "FREE ${ByteSizeFormatter.formatBytes(storage.freeDeviceBytes)}",
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                     )
@@ -486,10 +487,10 @@ private fun StorageSummaryCard(storage: StorageBreakdown, onRefresh: () -> Unit)
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StorageLegendDot("النماذج: ${formatBytes(modelsB)}", MaterialTheme.colorScheme.primary)
-                StorageLegendDot("مؤقت: ${formatBytes(tempB)}", MaterialTheme.colorScheme.secondary)
-                StorageLegendDot("كاش الصوت: ${formatBytes(cacheB)}", MaterialTheme.colorScheme.tertiary)
-                StorageLegendDot("WAV: ${formatBytes(wavB)}", LocalEcouteAtelierColors.current.warmGoldAccent)
+                StorageLegendDot("النماذج: ${ByteSizeFormatter.formatBytes(modelsB)}", MaterialTheme.colorScheme.primary)
+                StorageLegendDot("مؤقت: ${ByteSizeFormatter.formatBytes(tempB)}", MaterialTheme.colorScheme.secondary)
+                StorageLegendDot("كاش الصوت: ${ByteSizeFormatter.formatBytes(cacheB)}", MaterialTheme.colorScheme.tertiary)
+                StorageLegendDot("WAV: ${ByteSizeFormatter.formatBytes(wavB)}", LocalEcouteAtelierColors.current.warmGoldAccent)
             }
         }
     }
@@ -534,7 +535,7 @@ private fun ModelCatalogCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(spec.displayName, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "${spec.language} • ${formatBytes(spec.expectedSizeBytes)}",
+                        text = "${spec.language} • ${ByteSizeFormatter.formatBytes(spec.expectedSizeBytes)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -599,11 +600,11 @@ private fun ModelCatalogCard(
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
                 )
-                val remainingStr = formatBytes(entry.remainingBytes)
+                val remainingStr = ByteSizeFormatter.formatBytes(entry.remainingBytes)
                 Text(
                     text = when (entry.status) {
                         ModelInstallStatus.VERIFYING -> "جاري التحقق من سلامة الملفات محلياً..."
-                        ModelInstallStatus.PAUSED -> "متوقف مؤقتاً: ${formatBytes(entry.downloadedBytes)} / ${formatBytes(entry.totalBytes)} • " +
+                        ModelInstallStatus.PAUSED -> "متوقف مؤقتاً: ${ByteSizeFormatter.formatBytes(entry.downloadedBytes)} / ${ByteSizeFormatter.formatBytes(entry.totalBytes)} • " +
                             stringResource(R.string.models_remaining_bytes, remainingStr)
                         else -> "جاري التنزيل: ${(entry.progressFraction * 100).toInt()}% • " +
                             stringResource(R.string.models_remaining_bytes, remainingStr)
@@ -731,15 +732,5 @@ private fun ModelCatalogCard(
                 }
             }
         }
-    }
-}
-
-fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 MB"
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1024.0) {
-        "${"%.2f".format(mb / 1024.0)} GB"
-    } else {
-        "${"%.1f".format(mb)} MB"
     }
 }

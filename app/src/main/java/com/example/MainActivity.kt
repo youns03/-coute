@@ -83,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -99,9 +100,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.example.audio.PlaybackStatus
-import com.example.data.importengine.SupportedImportFormat
+import com.example.contracts.AppContainerProvider
 import com.example.domain.BenchmarkCorpus
+import com.example.domain.PlaybackStatus
+import com.example.domain.SupportedImportFormat
 import com.example.ui.components.AsrModelMissingDialog
 import com.example.ui.components.AudioTranscriptionLanguageDialog
 import com.example.ui.components.DirectTextInputDialog
@@ -165,11 +167,13 @@ private fun isNavItemSelected(route: AppRoute, destination: androidx.navigation.
 @Composable
 fun EcouteAppRoot(isExpandedNav: Boolean) {
     val navController = rememberNavController()
-    val libraryVm: LibraryAndVocabViewModel = viewModel()
-    val readerVm: ReaderViewModel = viewModel()
-    val translatorVm: FileTranslatorViewModel = viewModel()
-    val playerVm: PlayerAndLabViewModel = viewModel()
-    val modelsVm: ModelsAndSettingsViewModel = viewModel()
+    val container = (LocalContext.current.applicationContext as AppContainerProvider).container
+    val vmFactory = container.viewModelFactory
+    val libraryVm: LibraryAndVocabViewModel = viewModel(factory = vmFactory)
+    val readerVm: ReaderViewModel = viewModel(factory = vmFactory)
+    val translatorVm: FileTranslatorViewModel = viewModel(factory = vmFactory)
+    val playerVm: PlayerAndLabViewModel = viewModel(factory = vmFactory)
+    val modelsVm: ModelsAndSettingsViewModel = viewModel(factory = vmFactory)
 
     val settings by modelsVm.settings.collectAsStateWithLifecycle()
     val homeState by libraryVm.homeState.collectAsStateWithLifecycle()
@@ -883,6 +887,7 @@ fun EcouteAppRoot(isExpandedNav: Boolean) {
                                     settings = settings,
                                     translationState = translationState,
                                     hardwareInfo = modelsVm.hardwareInfo,
+                                    licenseRecords = container.modelCatalog.licenseLedger,
                                     onAcceleratorSelected = modelsVm::setAcceleratorMode,
                                     onSpeedModeSelected = modelsVm::setSpeedControlMode,
                                     onNightModeChange = modelsVm::setNightMode,

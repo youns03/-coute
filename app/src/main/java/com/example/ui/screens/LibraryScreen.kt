@@ -74,9 +74,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.BookEntity
-import com.example.data.importengine.LanguageDetector
-import com.example.data.importengine.SupportedImportFormat
+import com.example.domain.Book
+import com.example.domain.ByteSizeFormatter
+import com.example.domain.LibraryFilter
+import com.example.domain.LibrarySortOrder
+import com.example.domain.LibraryViewMode
+import com.example.domain.ScriptDirectionDetector
+import com.example.domain.SupportedImportFormat
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.BookCoverArtwork
 import com.example.ui.components.BookCoverSheet
@@ -88,10 +92,7 @@ import com.example.ui.components.MonospaceMetricPill
 import com.example.ui.theme.ArabicSansFamily
 import com.example.ui.theme.FrenchSerifFamily
 import com.example.ui.theme.LocalEcouteAtelierColors
-import com.example.ui.viewmodel.LibraryFilter
-import com.example.ui.viewmodel.LibrarySortOrder
 import com.example.ui.viewmodel.LibraryUiState
-import com.example.ui.viewmodel.LibraryViewMode
 
 @Composable
 fun LibraryScreen(
@@ -111,10 +112,10 @@ fun LibraryScreen(
     onOpenModels: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var pendingDeleteBook by remember { mutableStateOf<BookEntity?>(null) }
-    var pendingRenameBook by remember { mutableStateOf<BookEntity?>(null) }
-    var pendingCoverBook by remember { mutableStateOf<BookEntity?>(null) }
-    var pendingInfoBook by remember { mutableStateOf<BookEntity?>(null) }
+    var pendingDeleteBook by remember { mutableStateOf<Book?>(null) }
+    var pendingRenameBook by remember { mutableStateOf<Book?>(null) }
+    var pendingCoverBook by remember { mutableStateOf<Book?>(null) }
+    var pendingInfoBook by remember { mutableStateOf<Book?>(null) }
     var photoTargetBookId by remember { mutableStateOf<String?>(null) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
@@ -475,7 +476,7 @@ fun LibraryScreen(
 
 @Composable
 private fun LibraryGridCard(
-    book: BookEntity,
+    book: Book,
     progress: Float,
     isTranslated: Boolean,
     onOpen: () -> Unit,
@@ -512,7 +513,7 @@ private fun LibraryGridCard(
                 }
             }
 
-            val titleIsArabic = book.sourceLanguage.lowercase().startsWith("ar") || LanguageDetector.isArabicText(book.title)
+            val titleIsArabic = book.sourceLanguage.lowercase().startsWith("ar") || ScriptDirectionDetector.isArabicText(book.title)
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (titleIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
             ) {
@@ -582,7 +583,7 @@ private fun LibraryGridCard(
 
 @Composable
 private fun LibraryListCard(
-    book: BookEntity,
+    book: Book,
     progress: Float,
     isTranslated: Boolean,
     onOpen: () -> Unit,
@@ -634,7 +635,7 @@ private fun LibraryListCard(
                             onDelete = onDelete
                         )
                     }
-                    val titleIsArabic = book.sourceLanguage.lowercase().startsWith("ar") || LanguageDetector.isArabicText(book.title)
+                    val titleIsArabic = book.sourceLanguage.lowercase().startsWith("ar") || ScriptDirectionDetector.isArabicText(book.title)
                     CompositionLocalProvider(
                         LocalLayoutDirection provides if (titleIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                     ) {
@@ -653,7 +654,7 @@ private fun LibraryListCard(
                             append(book.author)
                             if (book.fileSizeBytes > 0L) {
                                 append(" • ")
-                                append(formatBytes(book.fileSizeBytes))
+                                append(ByteSizeFormatter.formatBytes(book.fileSizeBytes))
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -708,7 +709,7 @@ private fun LibraryListCard(
 
 @Composable
 private fun BookOverflowMenuButton(
-    book: BookEntity,
+    book: Book,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onEditCover: () -> Unit,

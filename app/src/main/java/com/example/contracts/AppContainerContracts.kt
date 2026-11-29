@@ -5,6 +5,11 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.domain.DeviceHardwareInfo
 import kotlinx.coroutines.CoroutineScope
 
+interface DeviceHardwareProbe {
+    fun getDeviceHardwareInfo(): DeviceHardwareInfo
+    fun getProcessPssMb(): Float
+}
+
 interface AppContainer {
     val settingsRepository: SettingsGateway
     val storageManager: ModelStorageGateway
@@ -22,6 +27,7 @@ interface AppContainer {
     val playbackController: PlaybackGateway
     val benchmarkReportGateway: BenchmarkReportGateway
     val audioSamplePlayer: AudioSamplePlayerGateway
+    val hardwareProbe: DeviceHardwareProbe
     val hardwareInfo: DeviceHardwareInfo
     val readingCoordinatorFactory: (CoroutineScope) -> ReadingEngineContract
     val viewModelFactory: ViewModelProvider.Factory

@@ -55,10 +55,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.BookEntity
-import com.example.data.RecentActivityEntity
-import com.example.runtime.LocalTaskEntry
-import com.example.runtime.LocalTaskStatus
+import com.example.domain.Book
+import com.example.domain.LocalTaskEntry
+import com.example.domain.LocalTaskStatus
+import com.example.domain.RecentActivity
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.BookCoverArtwork
 import com.example.ui.components.MonospaceMetricPill
@@ -70,7 +70,7 @@ fun HomeScreen(
     state: HomeDashboardUiState,
     onOpenBook: (String) -> Unit,
     onViewAllLibrary: () -> Unit,
-    onOpenActivity: (RecentActivityEntity) -> Unit,
+    onOpenActivity: (RecentActivity) -> Unit,
     onOpenQuickAdd: () -> Unit,
     onPauseTask: (String) -> Unit,
     onResumeTask: (String) -> Unit,
@@ -267,7 +267,7 @@ fun HomeScreen(
 
 @Composable
 private fun ContinueReadingMockupCard(
-    book: BookEntity,
+    book: Book,
     progress: Float,
     onContinue: () -> Unit
 ) {
@@ -373,7 +373,7 @@ private fun ContinueReadingMockupCard(
 
 @Composable
 private fun HomeLibraryBookTile(
-    book: BookEntity,
+    book: Book,
     cardWidth: Dp,
     onClick: () -> Unit
 ) {

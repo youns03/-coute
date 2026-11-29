@@ -72,7 +72,10 @@ class ModelDownloadWorker(
         val storage = container.storageManager
         val recordStore = container.modelRecordStore
 
-        val compat = MemoryDiagnostics.evaluateModelCompatibility(spec, applicationContext)
+        val compat = MemoryDiagnostics.evaluateModelCompatibility(
+            spec,
+            container.hardwareProbe.getDeviceHardwareInfo()
+        )
         if (!compat.isSupported) {
             recordStore.upsert(
                 ModelInstallRecord(

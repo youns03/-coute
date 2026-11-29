@@ -6,15 +6,17 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
-import com.example.data.ExtractedDocumentSection
-import com.example.data.ParsedSourceDocument
+import com.example.data.RoomTranslationJobStore
 import com.example.data.TranslationJobEntity
+import com.example.data.toEntity
+import com.example.domain.ExportMode
+import com.example.domain.ExtractedDocumentSection
+import com.example.domain.ParsedSourceDocument
+import com.example.domain.SourceLanguage
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationModelCatalog
 import com.example.translation.DocumentChunker
-import com.example.translation.ExportMode
 import com.example.translation.FileTranslationRepository
-import com.example.translation.SourceLanguage
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationModelCatalog
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -277,7 +279,7 @@ class TranslationAndDocumentChunkerTest {
     @Test
     fun `translation job dao persists partial chunks and guards language change until reset`() = runTest {
         val dao = db.translationJobDao()
-        val repo = FileTranslationRepository(context, dao, BookImporter(context))
+        val repo = FileTranslationRepository(context, RoomTranslationJobStore(dao), BookImporter(context))
 
         val job = TranslationJobEntity(
             id = "job_resume_1",
@@ -300,7 +302,7 @@ class TranslationAndDocumentChunkerTest {
             )
         )
         val chunks = DocumentChunker.buildChunks(job.id, doc)
-        dao.insertJobWithChunks(job.copy(totalChunks = chunks.size), chunks)
+        dao.insertJobWithChunks(job.copy(totalChunks = chunks.size), chunks.map { it.toEntity() })
 
         val inserted = dao.getAllChunks(job.id)
         assertEquals(3, inserted.size)

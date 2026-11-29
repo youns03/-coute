@@ -61,8 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.BookEntity
-import com.example.ui.screens.formatBytes
+import com.example.domain.Book
+import com.example.domain.ByteSizeFormatter
 import com.example.ui.theme.EditorialDisplayFamily
 import com.example.ui.theme.LocalEcouteAtelierColors
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +74,7 @@ import java.util.Locale
 
 @Composable
 fun BookCoverArtwork(
-    book: BookEntity,
+    book: Book,
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
@@ -246,7 +246,7 @@ fun BookCoverArtwork(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookCoverSheet(
-    book: BookEntity,
+    book: Book,
     onSelectTemplate: (String) -> Unit,
     onPickPhoto: () -> Unit,
     onDismiss: () -> Unit
@@ -369,7 +369,7 @@ fun BookCoverSheet(
 
 @Composable
 fun BookRenameDialog(
-    book: BookEntity,
+    book: Book,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -408,7 +408,7 @@ fun BookRenameDialog(
 
 @Composable
 fun BookInfoDialog(
-    book: BookEntity,
+    book: Book,
     progress: Float,
     isTranslated: Boolean,
     onDismiss: () -> Unit
@@ -426,7 +426,7 @@ fun BookInfoDialog(
                 InfoRow("المحتوى", "${book.totalChapters} فصول • ${book.totalSentences} جملة")
                 InfoRow("نسبة الإنجاز", "${(progress * 100).toInt()}%" + if (book.isCompleted) " (مكتمل)" else "")
                 if (book.fileSizeBytes > 0L) {
-                    InfoRow("حجم الملف", formatBytes(book.fileSizeBytes))
+                    InfoRow("حجم الملف", ByteSizeFormatter.formatBytes(book.fileSizeBytes))
                 }
                 if (book.audioDurationMs > 0L) {
                     val mins = book.audioDurationMs / 60_000L
@@ -477,7 +477,7 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 fun DeleteBookConfirmDialog(
-    book: BookEntity,
+    book: Book,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {

@@ -87,15 +87,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.audio.PlaybackStatus
-import com.example.audio.PlaybackUiState
-import com.example.data.ChapterEntity
-import com.example.data.SentenceEntity
-import com.example.data.UserSettings
-import com.example.data.importengine.LanguageDetector
-import com.example.translation.SourceLanguage
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationPackStatus
+import com.example.domain.Chapter
+import com.example.domain.PlaybackStatus
+import com.example.domain.PlaybackUiState
+import com.example.domain.ScriptDirectionDetector
+import com.example.domain.Sentence
+import com.example.domain.SourceLanguage
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationPackStatus
+import com.example.domain.UserSettings
+import com.example.domain.WordLookupSheetState
 import com.example.ui.components.AcousticWaveIndicator
 import com.example.ui.components.AtelierCard
 import com.example.ui.theme.ArabicSansFamily
@@ -103,7 +104,6 @@ import com.example.ui.theme.FrenchSerifFamily
 import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.UiSansFamily
 import com.example.ui.theme.withTabularNumbers
-import com.example.ui.viewmodel.WordLookupSheetState
 import kotlin.math.abs
 
 @Composable
@@ -170,7 +170,7 @@ internal fun ReaderToolbar(
                             modifier = Modifier.weight(1f, fill = false),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            val titleIsArabic = isArabicSource || LanguageDetector.isArabicText(resolvedBookTitle)
+                            val titleIsArabic = isArabicSource || ScriptDirectionDetector.isArabicText(resolvedBookTitle)
                             CompositionLocalProvider(
                                 LocalLayoutDirection provides if (titleIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                             ) {
@@ -187,7 +187,7 @@ internal fun ReaderToolbar(
                                 )
                             }
                             if (chapterTitle.isNotEmpty()) {
-                                val chapterIsArabic = isArabicSource || LanguageDetector.isArabicText(chapterTitle)
+                                val chapterIsArabic = isArabicSource || ScriptDirectionDetector.isArabicText(chapterTitle)
                                 CompositionLocalProvider(
                                     LocalLayoutDirection provides if (chapterIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                                 ) {
@@ -500,9 +500,9 @@ internal fun ReaderLanguagePickerDialog(
 @Composable
 internal fun ReaderSearchPanel(
     query: String,
-    results: List<SentenceEntity>,
+    results: List<Sentence>,
     onQueryChange: (String) -> Unit,
-    onSelectResult: (SentenceEntity) -> Unit,
+    onSelectResult: (Sentence) -> Unit,
     onClose: () -> Unit
 ) {
     val atelier = LocalEcouteAtelierColors.current
@@ -546,7 +546,7 @@ internal fun ReaderSearchPanel(
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            val resultIsArabic = LanguageDetector.isArabicText(s.originalText)
+                            val resultIsArabic = ScriptDirectionDetector.isArabicText(s.originalText)
                             CompositionLocalProvider(
                                 LocalLayoutDirection provides if (resultIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                             ) {
@@ -831,7 +831,7 @@ internal fun ReaderAudioBar(
 @Composable
 internal fun ReaderChaptersBottomSheet(
     bookTitle: String?,
-    chapters: List<ChapterEntity>,
+    chapters: List<Chapter>,
     activeChapterIndex: Int,
     onSelectChapter: (Int) -> Unit,
     onDismiss: () -> Unit
@@ -846,7 +846,7 @@ internal fun ReaderChaptersBottomSheet(
         ) {
             Text(stringResource(R.string.reader_chapters_title), style = MaterialTheme.typography.titleLarge)
             if (!bookTitle.isNullOrBlank()) {
-                val titleIsArabic = LanguageDetector.isArabicText(bookTitle)
+                val titleIsArabic = ScriptDirectionDetector.isArabicText(bookTitle)
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (titleIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                 ) {
@@ -886,7 +886,7 @@ internal fun ReaderChaptersBottomSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val chIsArabic = LanguageDetector.isArabicText(ch.title)
+                            val chIsArabic = ScriptDirectionDetector.isArabicText(ch.title)
                             CompositionLocalProvider(
                                 LocalLayoutDirection provides if (chIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                             ) {

@@ -47,8 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.audio.PlaybackStatus
-import com.example.audio.PlaybackUiState
+import com.example.domain.PlaybackStatus
+import com.example.domain.PlaybackUiState
 import com.example.ui.theme.FrenchSerifFamily
 import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.withTabularNumbers

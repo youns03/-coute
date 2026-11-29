@@ -170,7 +170,9 @@ class TranslationEngineManager(
         withContext(Dispatchers.IO) {
             val clean = rawWord.trim()
             if (clean.isEmpty()) return@withContext Result.failure(IllegalArgumentException("كلمة فارغة"))
+            val lowercase = clean.lowercase()
             val cached = vocabularyLookupStore.findArabicTranslation(clean)
+                ?: if (lowercase != clean) vocabularyLookupStore.findArabicTranslation(lowercase) else null
             if (!cached.isNullOrBlank()) {
                 return@withContext Result.success(cached)
             }

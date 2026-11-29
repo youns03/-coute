@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import com.example.audio.PlaybackStatus
+import com.example.domain.PlaybackStatus
 import kotlin.math.roundToInt
 
 /**

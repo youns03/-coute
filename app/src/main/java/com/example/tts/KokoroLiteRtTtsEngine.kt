@@ -2,6 +2,8 @@ package com.example.tts
 
 import android.content.Context
 import android.os.SystemClock
+import com.example.contracts.AppContainerProvider
+import com.example.contracts.DeviceHardwareProbe
 import com.example.contracts.ModelCatalogProvider
 import com.example.contracts.ModelStorageGateway
 import com.example.contracts.TtsEngine
@@ -141,19 +143,36 @@ class KokoroLiteRtTtsEngine internal constructor(
     private val context: Context,
     private val storageManager: ModelStorageGateway,
     private val modelCatalog: ModelCatalogProvider,
-    private val sessionFactory: KokoroSessionFactory
+    private val sessionFactory: KokoroSessionFactory,
+    private val hardwareProbe: DeviceHardwareProbe? = null
 ) : TtsEngine {
 
     constructor(
         context: Context,
         storageManager: ModelStorageGateway,
-        modelCatalog: ModelCatalogProvider
+        modelCatalog: ModelCatalogProvider,
+        hardwareProbe: DeviceHardwareProbe? = null
     ) : this(
         context = context,
         storageManager = storageManager,
         modelCatalog = modelCatalog,
-        sessionFactory = DefaultKokoroSessionFactory
+        sessionFactory = DefaultKokoroSessionFactory,
+        hardwareProbe = hardwareProbe
     )
+
+    private fun readHardwareInfo() =
+        (hardwareProbe ?: runCatching { (context.applicationContext as? AppContainerProvider)?.container?.hardwareProbe }.getOrNull())
+            ?.getDeviceHardwareInfo()
+            ?: com.example.domain.DeviceHardwareInfo(
+                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                primaryAbi = android.os.Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown",
+                supportedAbis = android.os.Build.SUPPORTED_ABIS?.toList().orEmpty(),
+                is64BitSupported = android.os.Build.SUPPORTED_ABIS?.any { it.contains("64") } == true,
+                totalRamMb = 0L,
+                availableRamMb = 0L,
+                androidVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
+                sdkInt = android.os.Build.VERSION.SDK_INT
+            )
 
     override val engineType: EngineType = EngineType.KOKORO_LITERT
     override var modelId: String = ""
@@ -257,7 +276,7 @@ class KokoroLiteRtTtsEngine internal constructor(
     private fun resolveCpuFallbackModelFile(primaryDir: File): Pair<File, Boolean> {
         val cpuSpec = modelCatalog.findById("kokoro-82m-cpu-fp16")
         if (cpuSpec != null &&
-            MemoryDiagnostics.evaluateRuntimeMemoryForLoad(cpuSpec, context).isSupported &&
+            MemoryDiagnostics.evaluateRuntimeMemoryForLoad(cpuSpec, readHardwareInfo()).isSupported &&
             storageManager.verifyInstalledPackage(cpuSpec, verifyIntegrity = true)
         ) {
             val cpuFile = storageManager.resolveKokoroModelFile(storageManager.getInstalledModelDir(cpuSpec.id))

@@ -5,14 +5,16 @@ import android.content.Intent
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AudioPlaybackController
+import com.example.audio.DiskAudioCacheGateway
 import com.example.audio.PlaybackService
-import com.example.audio.PlaybackStatus
 import com.example.data.AppDatabase
 import com.example.data.BookEntity
 import com.example.data.ChapterEntity
+import com.example.data.RoomPlaybackPersistenceGateway
 import com.example.data.SettingsRepository
 import com.example.domain.AcceleratorMode
 import com.example.domain.ModelSpec
+import com.example.domain.PlaybackStatus
 import com.example.domain.WordTimestampRange
 import com.example.models.ModelCatalog
 import com.example.models.ModelStorageManager
@@ -128,7 +130,7 @@ class KokoroAndPlaybackTest {
         }
 
         // Case 1: Runtime GPU synthesize() error triggers clean CPU delegate fallback
-        val engineRuntimeFallback = KokoroLiteRtTtsEngine(context, storageManager, factory)
+        val engineRuntimeFallback = KokoroLiteRtTtsEngine(context, storageManager, ModelCatalog, factory)
         val initRes = engineRuntimeFallback.initialize(
             spec = baseGpuSpec,
             modelDir = installedGpuDir,
@@ -152,7 +154,7 @@ class KokoroAndPlaybackTest {
 
         // Case 2: GPU init succeeds at 1.0f, then speed change to 1.5f fails on GPU -> falls back to CPU at 1.5f
         createdDelegates.clear()
-        val speedEngine = KokoroLiteRtTtsEngine(context, storageManager, factory)
+        val speedEngine = KokoroLiteRtTtsEngine(context, storageManager, ModelCatalog, factory)
         speedEngine.initialize(baseGpuSpec, installedGpuDir, AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK).getOrThrow()
 
         val speedSynthRes = speedEngine.synthesize("Bonjour à vitesse rapide.", "ff_siwis", 1.5f, "fr-FR")
@@ -186,10 +188,10 @@ class KokoroAndPlaybackTest {
         )
         val controller = AudioPlaybackController(
             context = context,
-            bookDao = db.bookDao(),
-            settingsRepository = SettingsRepository(context),
-            storageManager = storageManager,
-            ttsEngineManager = TtsEngineManager(context, storageManager),
+            persistenceGateway = RoomPlaybackPersistenceGateway(db.bookDao()),
+            settingsGateway = SettingsRepository(context),
+            audioCacheGateway = DiskAudioCacheGateway { storageManager.audioCacheRoot },
+            ttsRuntimeGateway = TtsEngineManager(context, storageManager, ModelCatalog),
             playbackDispatcher = Dispatchers.IO
         )
         controller.playChapterFrom("empty_book", "Empty", 0, "Ch 1", 0)

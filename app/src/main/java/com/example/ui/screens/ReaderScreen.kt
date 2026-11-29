@@ -70,18 +70,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.R
-import com.example.audio.PlaybackStatus
-import com.example.audio.PlaybackUiState
-import com.example.data.SentenceEntity
-import com.example.data.UserSettings
-import com.example.translation.SourceLanguage
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationManagerUiState
-import com.example.translation.TranslationPackStatus
+import com.example.domain.PlaybackStatus
+import com.example.domain.PlaybackUiState
+import com.example.domain.ReaderUiState
+import com.example.domain.Sentence
+import com.example.domain.SourceLanguage
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationManagerUiState
+import com.example.domain.TranslationPackStatus
+import com.example.domain.UserSettings
+import com.example.domain.WordLookupSheetState
 import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.UiSansFamily
-import com.example.ui.viewmodel.ReaderUiState
-import com.example.ui.viewmodel.WordLookupSheetState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -95,23 +95,23 @@ fun ReaderScreen(
     wordLookupSheet: WordLookupSheetState?,
     onSelectChapter: (Int) -> Unit,
     onToggleBookLanguage: () -> Unit,
-    onPlayFromSentence: (SentenceEntity) -> Unit,
+    onPlayFromSentence: (Sentence) -> Unit,
     onTogglePlayChapter: () -> Unit,
     onNextSentence: () -> Unit,
     onPrevSentence: () -> Unit,
     onSpeedSelected: (Float) -> Unit,
     onToggleInlineTranslations: () -> Unit,
-    onTranslateOrToggleSentence: (SentenceEntity) -> Unit,
-    onTranslateOrToggleParagraph: (Int, List<SentenceEntity>) -> Unit,
-    onSaveSentenceVocab: (SentenceEntity, String) -> Unit,
-    onSaveParagraphVocab: (List<SentenceEntity>, String) -> Unit = { _, _ -> },
-    onWordTapped: (String, SentenceEntity) -> Unit,
+    onTranslateOrToggleSentence: (Sentence) -> Unit,
+    onTranslateOrToggleParagraph: (Int, List<Sentence>) -> Unit,
+    onSaveSentenceVocab: (Sentence, String) -> Unit,
+    onSaveParagraphVocab: (List<Sentence>, String) -> Unit = { _, _ -> },
+    onWordTapped: (String, Sentence) -> Unit,
     onPronounceWord: (String) -> Unit,
     onSaveWordVocab: () -> Unit,
     onDismissWordSheet: () -> Unit,
     onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onJumpToSearchResult: (SentenceEntity) -> Unit,
+    onJumpToSearchResult: (Sentence) -> Unit,
     onFontSizeChange: (Float) -> Unit,
     onLineHeightChange: (Float) -> Unit,
     onNightModeChange: (Boolean) -> Unit,

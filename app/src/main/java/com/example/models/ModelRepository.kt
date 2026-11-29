@@ -5,6 +5,8 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.contracts.AppContainerProvider
+import com.example.contracts.DeviceHardwareProbe
 import com.example.contracts.ModelCatalogProvider
 import com.example.contracts.ModelLoadVerifier
 import com.example.contracts.ModelRecordStore
@@ -37,8 +39,23 @@ class ModelRepository(
     private val modelCatalog: ModelCatalogProvider = ModelCatalog,
     private val verifiers: List<ModelLoadVerifier> = emptyList(),
     private val isModelActiveInRuntime: (String) -> Boolean = { false },
-    private val taskCoordinator: TaskCoordinatorGateway? = null
+    private val taskCoordinator: TaskCoordinatorGateway? = null,
+    private val hardwareProbe: DeviceHardwareProbe? = null
 ) : ModelRepositoryGateway {
+
+    private fun readHardwareInfo() =
+        (hardwareProbe ?: runCatching { (context.applicationContext as? AppContainerProvider)?.container?.hardwareProbe }.getOrNull())
+            ?.getDeviceHardwareInfo()
+            ?: com.example.domain.DeviceHardwareInfo(
+                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                primaryAbi = android.os.Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown",
+                supportedAbis = android.os.Build.SUPPORTED_ABIS?.toList().orEmpty(),
+                is64BitSupported = android.os.Build.SUPPORTED_ABIS?.any { it.contains("64") } == true,
+                totalRamMb = 0L,
+                availableRamMb = 0L,
+                androidVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
+                sdkInt = android.os.Build.VERSION.SDK_INT
+            )
 
     private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
@@ -66,7 +83,7 @@ class ModelRepository(
     ): Flow<List<ModelUiEntry>> {
         return combine(modelRecordStore.observeAll(), activeTtsIdFlow, activeAsrIdFlow) { records, activeTtsId, activeAsrId ->
             val byId = records.associateBy { it.modelId }
-            val hw = MemoryDiagnostics.getDeviceHardwareInfo(context)
+            val hw = readHardwareInfo()
             specs.map { spec ->
                 val rec = byId[spec.id]
                 val status = rec?.let {
@@ -105,7 +122,7 @@ class ModelRepository(
      */
     override suspend fun reconcileStorageOnStartup() {
         storageManager.recoverPendingInstalls()
-        val hw = MemoryDiagnostics.getDeviceHardwareInfo(context)
+        val hw = readHardwareInfo()
         for (spec in modelCatalog.allModels) {
             val rec = modelRecordStore.getRecord(spec.id)
             val modelDir = storageManager.getInstalledModelDir(spec.id)

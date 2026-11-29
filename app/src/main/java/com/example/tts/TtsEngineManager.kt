@@ -2,6 +2,8 @@ package com.example.tts
 
 import android.content.Context
 import android.os.SystemClock
+import com.example.contracts.AppContainerProvider
+import com.example.contracts.DeviceHardwareProbe
 import com.example.contracts.ModelCatalogProvider
 import com.example.contracts.ModelStorageGateway
 import com.example.contracts.TtsEngine
@@ -39,35 +41,58 @@ class TtsEngineManager internal constructor(
     private val modelCatalog: ModelCatalogProvider,
     private val engineFactories: Map<EngineType, TtsEngineFactory> = defaultFactories(context, storageManager, modelCatalog),
     private val engineFactory: ((ModelSpec) -> TtsEngine)? = null,
-    private val packageVerifier: ((ModelSpec) -> Boolean)? = null
+    private val packageVerifier: ((ModelSpec) -> Boolean)? = null,
+    private val hardwareProbe: DeviceHardwareProbe? = null
 ) : TtsRuntimeGateway {
     constructor(
         context: Context,
         storageManager: ModelStorageGateway,
-        modelCatalog: ModelCatalogProvider
+        modelCatalog: ModelCatalogProvider,
+        hardwareProbe: DeviceHardwareProbe? = null
     ) : this(
         context = context,
         storageManager = storageManager,
         modelCatalog = modelCatalog,
-        engineFactories = defaultFactories(context, storageManager, modelCatalog),
+        engineFactories = defaultFactories(context, storageManager, modelCatalog, hardwareProbe),
         engineFactory = null,
-        packageVerifier = null
+        packageVerifier = null,
+        hardwareProbe = hardwareProbe
     )
 
     companion object {
         fun defaultFactories(
             context: Context,
             storageManager: ModelStorageGateway,
-            modelCatalog: ModelCatalogProvider
+            modelCatalog: ModelCatalogProvider,
+            hardwareProbe: DeviceHardwareProbe? = null
         ): Map<EngineType, TtsEngineFactory> = mapOf(
             EngineType.KOKORO_LITERT to TtsEngineFactory {
-                KokoroLiteRtTtsEngine(context, storageManager, modelCatalog)
+                KokoroLiteRtTtsEngine(context, storageManager, modelCatalog, hardwareProbe)
             },
             EngineType.PIPER_SHERPA_ONNX to TtsEngineFactory {
                 PiperSherpaTtsEngine(storageManager)
             }
         )
     }
+
+    private fun resolveProbe(): DeviceHardwareProbe? =
+        hardwareProbe ?: runCatching { (context.applicationContext as? AppContainerProvider)?.container?.hardwareProbe }.getOrNull()
+
+    private fun readHardwareInfo() =
+        resolveProbe()?.getDeviceHardwareInfo()
+            ?: com.example.domain.DeviceHardwareInfo(
+                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                primaryAbi = android.os.Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown",
+                supportedAbis = android.os.Build.SUPPORTED_ABIS?.toList().orEmpty(),
+                is64BitSupported = android.os.Build.SUPPORTED_ABIS?.any { it.contains("64") } == true,
+                totalRamMb = 0L,
+                availableRamMb = 0L,
+                androidVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
+                sdkInt = android.os.Build.VERSION.SDK_INT
+            )
+
+    private fun readProcessPssMb(): Float =
+        resolveProbe()?.getProcessPssMb() ?: 0f
 
     private val mutex = Mutex()
     @Volatile
@@ -118,7 +143,7 @@ class TtsEngineManager internal constructor(
         languageCode: String
     ): Result<ModelSpec> {
         val normLang = SpeechTextProcessor.normalizeLangCode(languageCode)
-        val hw = MemoryDiagnostics.getDeviceHardwareInfo(context)
+        val hw = readHardwareInfo()
         val preferred = modelCatalog.findById(preferredModelId)
 
         fun isReadyAndCompatible(spec: ModelSpec): Boolean {
@@ -196,7 +221,7 @@ class TtsEngineManager internal constructor(
                 _runtimeState.value = EngineRuntimeState(lastError = it.message)
             })
 
-        val compat = MemoryDiagnostics.evaluateRuntimeMemoryForLoad(spec, context)
+        val compat = MemoryDiagnostics.evaluateRuntimeMemoryForLoad(spec, readHardwareInfo())
         if (!compat.isSupported) {
             val msg = compat.detailsAr ?: compat.summaryAr
             _runtimeState.value = EngineRuntimeState(lastError = msg)
@@ -217,7 +242,7 @@ class TtsEngineManager internal constructor(
             return Result.failure(IllegalStateException(msg))
         }
 
-        val ramBefore = MemoryDiagnostics.getProcessPssMb(context)
+        val ramBefore = readProcessPssMb()
         _runtimeState.value = _runtimeState.value.copy(
             isLoading = true,
             ramBeforeLoadMb = ramBefore,
@@ -230,7 +255,7 @@ class TtsEngineManager internal constructor(
             val initResult = engine.initialize(spec, modelDir, acceleratorMode)
             if (initResult.isSuccess) {
                 activeEngine = engine
-                val ramAfter = MemoryDiagnostics.getProcessPssMb(context)
+                val ramAfter = readProcessPssMb()
                 val loadMs = initResult.getOrDefault(0L)
                 _runtimeState.value = EngineRuntimeState(
                     loadedModelId = spec.id,
@@ -298,7 +323,7 @@ class TtsEngineManager internal constructor(
             onTtsActivityCallback?.invoke()
             val res = engine.synthesize(spokenText, resolvedVoice, speed, locale)
             onTtsActivityCallback?.invoke()
-            val peakRam = MemoryDiagnostics.getProcessPssMb(context)
+            val peakRam = readProcessPssMb()
             val synth = res.getOrNull()
             _runtimeState.value = _runtimeState.value.copy(
                 acceleratorLabel = synth?.usedAccelerator ?: engine.activeAccelerator,
@@ -340,7 +365,7 @@ class TtsEngineManager internal constructor(
             try {
                 engine.synthesizeStream(spokenText, resolvedVoice, speed, locale).collect { chunk ->
                     send(chunk)
-                    val peakRam = MemoryDiagnostics.getProcessPssMb(context)
+                    val peakRam = readProcessPssMb()
                     _runtimeState.value = _runtimeState.value.copy(
                         acceleratorLabel = engine.activeAccelerator,
                         fellBackToCpu = engine.fellBackToCpu,
@@ -372,7 +397,7 @@ class TtsEngineManager internal constructor(
     override suspend fun verifyModelLoadable(spec: ModelSpec, extractedDir: File): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock {
             runCatching {
-                val compat = MemoryDiagnostics.evaluateRuntimeMemoryForLoad(spec, context)
+                val compat = MemoryDiagnostics.evaluateRuntimeMemoryForLoad(spec, readHardwareInfo())
                 if (!compat.isSupported) {
                     error(compat.detailsAr ?: compat.summaryAr)
                 }
@@ -419,10 +444,10 @@ class TtsEngineManager internal constructor(
         speedFactor: Float
     ): Result<BenchmarkReport> = mutex.withLock {
         runCatching {
-            val ramBefore = MemoryDiagnostics.getProcessPssMb(context)
+            val ramBefore = readProcessPssMb()
             val loadRes = loadModelLocked(spec.id, acceleratorMode)
             val engine = loadRes.getOrThrow()
-            val ramAfterLoad = MemoryDiagnostics.getProcessPssMb(context)
+            val ramAfterLoad = readProcessPssMb()
             val loadTimeMs = _runtimeState.value.lastLoadTimeMs
 
             val sentences = SpeechTextProcessor.splitAndPreprocess(item.frenchText, "fr")
@@ -444,7 +469,7 @@ class TtsEngineManager internal constructor(
                         }
                         sampleRate = chunk.sampleRateHz
                         chunk.samples.forEach { allSamples.add(it) }
-                        peakRam = maxOf(peakRam, MemoryDiagnostics.getProcessPssMb(context))
+                        peakRam = maxOf(peakRam, readProcessPssMb())
                     }
                 }
             } catch (oom: OutOfMemoryError) {
@@ -463,7 +488,7 @@ class TtsEngineManager internal constructor(
             )
             WavFileWriter.writeFloatMonoWav(wavFile, pcmArray, sampleRate)
 
-            val hw = MemoryDiagnostics.getDeviceHardwareInfo(context)
+            val hw = readHardwareInfo()
             val note = buildString {
                 append("Sentences=${sentences.size}, Samples=${pcmArray.size}, SR=${sampleRate}Hz")
                 if (engine.fellBackToCpu && !engine.fallbackReason.isNullOrBlank()) {

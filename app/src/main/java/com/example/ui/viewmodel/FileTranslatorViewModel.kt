@@ -1,19 +1,20 @@
 package com.example.ui.viewmodel
 
-import android.app.Application
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.EcouteApplication
-import com.example.data.TranslationChunkEntity
-import com.example.data.TranslationJobEntity
-import com.example.data.importengine.DocumentExtractionOptions
-import com.example.data.importengine.PdfExtractionMode
-import com.example.translation.ExportMode
-import com.example.translation.SourceLanguage
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationManagerUiState
-import com.example.translation.TranslationPackStatus
+import com.example.contracts.FileTranslationGateway
+import com.example.contracts.TranslationGateway
+import com.example.domain.DocumentExtractionOptions
+import com.example.domain.DocumentImportQueueState
+import com.example.domain.ExportMode
+import com.example.domain.PdfExtractionMode
+import com.example.domain.SourceLanguage
+import com.example.domain.TranslationChunk
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationJob
+import com.example.domain.TranslationManagerUiState
+import com.example.domain.TranslationPackStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -29,10 +30,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class FileTranslatorViewModel(application: Application) : AndroidViewModel(application) {
-    private val app = application as EcouteApplication
-    private val repo = app.fileTranslationRepository
-    private val engineManager = app.translationEngineManager
+class FileTranslatorViewModel(
+    private val repo: FileTranslationGateway,
+    private val engineManager: TranslationGateway
+) : ViewModel() {
 
     private val _selectedSourceLanguage = MutableStateFlow(SourceLanguage.FRENCH)
     val selectedSourceLanguage: StateFlow<SourceLanguage> = _selectedSourceLanguage.asStateFlow()
@@ -52,10 +53,10 @@ class FileTranslatorViewModel(application: Application) : AndroidViewModel(appli
 
     val translationManagerState: StateFlow<TranslationManagerUiState> = engineManager.state
 
-    val jobs: StateFlow<List<TranslationJobEntity>> = repo.observeAllJobs()
+    val jobs: StateFlow<List<TranslationJob>> = repo.observeAllJobs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val previewChunks: StateFlow<List<TranslationChunkEntity>> = _previewJobId
+    val previewChunks: StateFlow<List<TranslationChunk>> = _previewJobId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.observeChunks(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -153,7 +154,7 @@ class FileTranslatorViewModel(application: Application) : AndroidViewModel(appli
                     errorMessage = null
                 )
             }
-            val createdJobs = mutableListOf<TranslationJobEntity>()
+            val createdJobs = mutableListOf<TranslationJob>()
             val failures = mutableListOf<String>()
             val options = DocumentExtractionOptions(pdfMode = _importQueueState.value.pdfMode)
             val override = if (useAutoDetect) null else _selectedSourceLanguage.value
@@ -234,7 +235,7 @@ class FileTranslatorViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun startOrResumeJob(job: TranslationJobEntity) {
+    fun startOrResumeJob(job: TranslationJob) {
         viewModelScope.launch {
             val lang = SourceLanguage.fromCode(job.sourceLanguage)
             val direction = TranslationDirection.forSource(lang)

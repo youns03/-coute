@@ -1,20 +1,28 @@
 package com.example.ui.viewmodel
 
-import android.app.Application
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.EcouteApplication
-import com.example.data.BookEntity
-import com.example.data.LibraryRepository
-import com.example.data.RecentActivityEntity
-import com.example.data.VocabularyEntity
-import com.example.data.importengine.DocumentExtractionOptions
-import com.example.data.importengine.PdfExtractionMode
+import com.example.contracts.AudioTranscriptionGateway
+import com.example.contracts.LibraryContentGateway
+import com.example.contracts.ModelRepositoryGateway
+import com.example.contracts.PlaybackGateway
+import com.example.contracts.SettingsGateway
+import com.example.contracts.TaskCoordinatorGateway
+import com.example.domain.Book
+import com.example.domain.BookImportOutcome
+import com.example.domain.DocumentExtractionOptions
+import com.example.domain.DocumentImportQueueState
+import com.example.domain.LibraryFilter
+import com.example.domain.LibrarySortOrder
+import com.example.domain.LibraryViewMode
+import com.example.domain.LocalTaskEntry
 import com.example.domain.ModelInstallStatus
 import com.example.domain.ModelRole
-import com.example.runtime.LocalTaskEntry
-import com.example.transcription.TranscriptionRuntimeState
+import com.example.domain.PdfExtractionMode
+import com.example.domain.RecentActivity
+import com.example.domain.TranscriptionRuntimeState
+import com.example.domain.VocabularyItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -30,28 +38,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class LibraryFilter {
-    ALL,
-    BOOKS,
-    AUDIO,
-    TRANSLATED,
-    IN_PROGRESS,
-    COMPLETED
-}
-
-enum class LibrarySortOrder {
-    RECENT,
-    ADDED,
-    NAME
-}
-
-enum class LibraryViewMode {
-    GRID,
-    LIST
-}
-
 data class LibraryUiState(
-    val books: List<BookEntity> = emptyList(),
+    val books: List<Book> = emptyList(),
     val allBooksCount: Int = 0,
     val bookProgress: Map<String, Float> = emptyMap(),
     val translatedBookIds: Set<String> = emptySet(),
@@ -64,25 +52,26 @@ data class LibraryUiState(
 )
 
 data class HomeDashboardUiState(
-    val continueReadingBook: BookEntity? = null,
+    val continueReadingBook: Book? = null,
     val continueReadingProgress: Float = 0f,
-    val recentBooks: List<BookEntity> = emptyList(),
+    val recentBooks: List<Book> = emptyList(),
     val bookProgress: Map<String, Float> = emptyMap(),
     val translatedBookIds: Set<String> = emptySet(),
-    val recentActivities: List<RecentActivityEntity> = emptyList(),
+    val recentActivities: List<RecentActivity> = emptyList(),
     val activeTasks: List<LocalTaskEntry> = emptyList(),
     val transcriptionState: TranscriptionRuntimeState = TranscriptionRuntimeState(),
     val readyAsrAvailable: Boolean = false
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class LibraryAndVocabViewModel(application: Application) : AndroidViewModel(application) {
-    private val app = application as EcouteApplication
-    private val libraryRepo = app.libraryRepository
-    private val settingsRepo = app.settingsRepository
-    private val playbackController = app.playbackController
-    private val transcriptionManager = app.speechTranscriptionManager
-    private val taskCoordinator = app.taskCoordinator
+class LibraryAndVocabViewModel(
+    private val libraryRepo: LibraryContentGateway,
+    private val settingsRepo: SettingsGateway,
+    private val playbackController: PlaybackGateway,
+    private val transcriptionManager: AudioTranscriptionGateway,
+    private val taskCoordinator: TaskCoordinatorGateway,
+    private val modelRepo: ModelRepositoryGateway
+) : ViewModel() {
 
     private val _bookSearchQuery = MutableStateFlow("")
     private val _libraryFilter = MutableStateFlow(LibraryFilter.ALL)
@@ -100,7 +89,7 @@ class LibraryAndVocabViewModel(application: Application) : AndroidViewModel(appl
     ) { books, allChapters, translatedIds, settings ->
         val chaptersByBook = allChapters.groupBy { it.bookId }
         val progressMap = books.associate { book ->
-            book.id to LibraryRepository.calculateBookProgress(book, chaptersByBook[book.id].orEmpty())
+            book.id to libraryRepo.calculateProgress(book, chaptersByBook[book.id].orEmpty())
         }
         BaseLibrarySnapshot(
             books = books,
@@ -158,7 +147,7 @@ class LibraryAndVocabViewModel(application: Application) : AndroidViewModel(appl
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryUiState())
 
-    private val allModelsFlow = app.modelRepository.observeAllModels(
+    private val allModelsFlow = modelRepo.observeAllModels(
         activeTtsIdFlow = flowOf(""),
         activeAsrIdFlow = flowOf("")
     )
@@ -197,7 +186,7 @@ class LibraryAndVocabViewModel(application: Application) : AndroidViewModel(appl
     private val _vocabQuery = MutableStateFlow("")
     val vocabQuery: StateFlow<String> = _vocabQuery.asStateFlow()
 
-    val vocabularyList: StateFlow<List<VocabularyEntity>> = _vocabQuery
+    val vocabularyList: StateFlow<List<VocabularyItem>> = _vocabQuery
         .flatMapLatest { q -> libraryRepo.observeVocabulary(q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -320,7 +309,7 @@ class LibraryAndVocabViewModel(application: Application) : AndroidViewModel(appl
                     errorMessage = null
                 )
             }
-            val importedOutcomes = mutableListOf<com.example.data.BookImportOutcome>()
+            val importedOutcomes = mutableListOf<BookImportOutcome>()
             val failures = mutableListOf<String>()
             val options = DocumentExtractionOptions(pdfMode = _importQueueState.value.pdfMode)
 
@@ -386,7 +375,7 @@ class LibraryAndVocabViewModel(application: Application) : AndroidViewModel(appl
     }
 
     private fun buildLibraryQueueSummary(
-        outcomes: List<com.example.data.BookImportOutcome>,
+        outcomes: List<BookImportOutcome>,
         failures: List<String>
     ): String {
         if (outcomes.size == 1 && failures.isEmpty()) {
@@ -519,7 +508,7 @@ class LibraryAndVocabViewModel(application: Application) : AndroidViewModel(appl
     }
 
     private data class BaseLibrarySnapshot(
-        val books: List<BookEntity>,
+        val books: List<Book>,
         val progressMap: Map<String, Float>,
         val translatedIds: Set<String>,
         val activeBookId: String?,

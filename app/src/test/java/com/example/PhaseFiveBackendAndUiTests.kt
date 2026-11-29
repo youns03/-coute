@@ -12,33 +12,38 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AudioPlaybackController
 import com.example.audio.AudioTrackHandle
 import com.example.audio.AudioTrackHandleFactory
-import com.example.audio.PlaybackStatus
+import com.example.audio.DiskAudioCacheGateway
+import com.example.contracts.TaskControls
+import com.example.contracts.TtsEngine
 import com.example.data.AppDatabase
 import com.example.data.BookEntity
 import com.example.data.BookImporter
 import com.example.data.ChapterEntity
 import com.example.data.LibraryRepository
+import com.example.data.RoomPlaybackPersistenceGateway
+import com.example.data.RoomRecentActivityGateway
 import com.example.data.SentenceEntity
 import com.example.data.SettingsRepository
 import com.example.domain.AcceleratorMode
 import com.example.domain.EngineType
 import com.example.domain.FrenchTextPreprocessor
+import com.example.domain.LocalTaskEntry
+import com.example.domain.LocalTaskPriority
+import com.example.domain.LocalTaskStatus
+import com.example.domain.LocalTaskType
 import com.example.domain.ModelSpec
+import com.example.domain.PlaybackStatus
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.TtsStreamChunk
 import com.example.domain.TtsSynthesisResult
 import com.example.models.ModelCatalog
 import com.example.models.ModelStorageManager
 import com.example.runtime.LocalTaskCoordinator
-import com.example.runtime.LocalTaskPriority
-import com.example.runtime.LocalTaskStatus
-import com.example.runtime.LocalTaskType
 import com.example.runtime.RuntimeMemoryGovernor
-import com.example.runtime.TaskControls
 import com.example.transcription.AudioDecoder
 import com.example.transcription.OfflineAsrSession
+import com.example.transcription.SherpaSpeechRecognitionEngine
 import com.example.transcription.SpeechTranscriptionManager
-import com.example.tts.TtsEngine
 import com.example.tts.TtsEngineManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -163,7 +168,7 @@ class PhaseFiveBackendAndUiTests {
         var pauseCalled = false
         var resumeCalled = false
         coordinator.upsertExternalTask(
-            entry = com.example.runtime.LocalTaskEntry(
+            entry = LocalTaskEntry(
                 id = "ext_tts",
                 type = LocalTaskType.TTS_PLAYBACK,
                 title = "قراءة فصل",
@@ -377,7 +382,7 @@ class PhaseFiveBackendAndUiTests {
             vocabularyDao = db.vocabularyDao(),
             bookImporter = importer,
             context = context,
-            recentActivityDao = db.recentActivityDao()
+            recentActivityGateway = RoomRecentActivityGateway(db.recentActivityDao())
         )
 
         // Build a minimal OOXML .docx archive
@@ -492,6 +497,7 @@ class PhaseFiveBackendAndUiTests {
         val fakeEngineManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
+            modelCatalog = ModelCatalog,
             engineFactory = { spec ->
                 object : TtsEngine {
                     override val engineType: EngineType = spec.engineType
@@ -558,13 +564,13 @@ class PhaseFiveBackendAndUiTests {
 
         val controller = AudioPlaybackController(
             context = context,
-            bookDao = db.bookDao(),
-            settingsRepository = settingsRepository,
-            storageManager = storageManager,
-            ttsEngineManager = fakeEngineManager,
+            persistenceGateway = RoomPlaybackPersistenceGateway(db.bookDao()),
+            settingsGateway = settingsRepository,
+            audioCacheGateway = DiskAudioCacheGateway { storageManager.audioCacheRoot },
+            ttsRuntimeGateway = fakeEngineManager,
             trackFactory = fakeTrackFactory,
             playbackDispatcher = Dispatchers.Default,
-            recentActivityDao = db.recentActivityDao()
+            recentActivityGateway = RoomRecentActivityGateway(db.recentActivityDao())
         )
 
         controller.playChapterFrom(fakeBookId, "Nav Book", 0, "Ch 1", 0, "fr")
@@ -637,14 +643,25 @@ class PhaseFiveBackendAndUiTests {
 
         val coordinator = LocalTaskCoordinator()
 
+        val libraryRepoForAsr = LibraryRepository(
+            bookDao = db.bookDao(),
+            vocabularyDao = db.vocabularyDao(),
+            bookImporter = BookImporter(context),
+            context = context,
+            recentActivityGateway = RoomRecentActivityGateway(db.recentActivityDao())
+        )
+        val recentGatewayForAsr = RoomRecentActivityGateway(db.recentActivityDao())
+
         // Case A: No ASR model installed -> clear failure message
         val managerNoModel = SpeechTranscriptionManager(
             context = context,
             storageManager = storageManager,
-            bookDao = db.bookDao(),
-            recentActivityDao = db.recentActivityDao(),
+            modelCatalog = ModelCatalog,
+            libraryGateway = libraryRepoForAsr,
+            recentActivityGateway = recentGatewayForAsr,
             taskCoordinator = coordinator,
-            settingsRepository = settingsRepository,
+            settingsGateway = settingsRepository,
+            recognitionEngine = SherpaSpeechRecognitionEngine(context, storageManager),
             packageVerifier = { false }
         )
         val noModelRes = managerNoModel.importAndTranscribeBlocking(Uri.fromFile(wavFile), "fr")
@@ -660,18 +677,23 @@ class PhaseFiveBackendAndUiTests {
         val managerWithModel = SpeechTranscriptionManager(
             context = context,
             storageManager = storageManager,
-            bookDao = db.bookDao(),
-            recentActivityDao = db.recentActivityDao(),
+            modelCatalog = ModelCatalog,
+            libraryGateway = libraryRepoForAsr,
+            recentActivityGateway = recentGatewayForAsr,
             taskCoordinator = coordinator,
-            settingsRepository = settingsRepository,
-            sessionFactory = { _, _, _ ->
-                object : OfflineAsrSession {
-                    override fun transcribeSegment(samples16k: FloatArray, sampleRateHz: Int): String =
-                        "Bonjour Paris. Ce fichier audio a été transcrit localement."
+            settingsGateway = settingsRepository,
+            recognitionEngine = SherpaSpeechRecognitionEngine(
+                context = context,
+                storageManager = storageManager,
+                sessionFactory = { _, _, _ ->
+                    object : OfflineAsrSession {
+                        override fun transcribeSegment(samples16k: FloatArray, sampleRateHz: Int): String =
+                            "Bonjour Paris. Ce fichier audio a été transcrit localement."
 
-                    override fun release() {}
+                        override fun release() {}
+                    }
                 }
-            },
+            ),
             packageVerifier = { it.id == asrSpec.id }
         )
 

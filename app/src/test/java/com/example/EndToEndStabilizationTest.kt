@@ -12,28 +12,30 @@ import com.example.audio.AudioPlaybackController
 import com.example.audio.AudioTrackHandle
 import com.example.audio.AudioTrackHandleFactory
 import com.example.audio.CachedAudioPayload
-import com.example.audio.PlaybackStatus
+import com.example.audio.DiskAudioCacheGateway
+import com.example.contracts.TtsEngine
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.LibraryRepository
+import com.example.data.RoomPlaybackPersistenceGateway
 import com.example.data.SettingsRepository
 import com.example.domain.AcceleratorMode
+import com.example.domain.DeviceHardwareInfo
 import com.example.domain.EngineType
+import com.example.domain.MemoryDiagnostics
 import com.example.domain.ModelCompatibilityStatus
 import com.example.domain.ModelSpec
+import com.example.domain.PlaybackStatus
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.TtsStreamChunk
 import com.example.domain.TtsSynthesisResult
 import com.example.domain.WordTimestampRange
 import com.example.models.ModelCatalog
 import com.example.models.ModelStorageManager
-import com.example.tts.DeviceHardwareInfo
 import com.example.tts.KokoroLiteRtTtsEngine
 import com.example.tts.KokoroNativeSession
 import com.example.tts.KokoroSessionFactory
 import com.example.tts.KokoroSynthesisOutput
-import com.example.tts.MemoryDiagnostics
-import com.example.tts.TtsEngine
 import com.example.tts.TtsEngineManager
 import com.google.mediapipe.tasks.core.Delegate
 import kotlinx.coroutines.CompletableDeferred
@@ -319,7 +321,7 @@ class EndToEndStabilizationTest {
             }
         }
 
-        val engine = KokoroLiteRtTtsEngine(context, storageManager, factory)
+        val engine = KokoroLiteRtTtsEngine(context, storageManager, ModelCatalog, factory)
         val res = engine.initialize(gpuSpec, gpuDir, AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK)
         assertTrue(res.isSuccess)
         assertTrue(engine.fellBackToCpu)
@@ -386,6 +388,7 @@ class EndToEndStabilizationTest {
         val fakeVerifierManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
+            modelCatalog = ModelCatalog,
             engineFactory = { spec ->
                 object : TtsEngine {
                     override val engineType = spec.engineType
@@ -452,6 +455,7 @@ class EndToEndStabilizationTest {
         val ttsManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
+            modelCatalog = ModelCatalog,
             engineFactory = { spec ->
                 object : TtsEngine {
                     override val engineType = spec.engineType
@@ -529,10 +533,10 @@ class EndToEndStabilizationTest {
 
         val controller = AudioPlaybackController(
             context = context,
-            bookDao = db.bookDao(),
-            settingsRepository = settingsRepo,
-            storageManager = storageManager,
-            ttsEngineManager = ttsManager,
+            persistenceGateway = RoomPlaybackPersistenceGateway(db.bookDao()),
+            settingsGateway = settingsRepo,
+            audioCacheGateway = DiskAudioCacheGateway { storageManager.audioCacheRoot },
+            ttsRuntimeGateway = ttsManager,
             trackFactory = trackFactory
         )
 
@@ -659,6 +663,7 @@ class EndToEndStabilizationTest {
         val ttsManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
+            modelCatalog = ModelCatalog,
             engineFactory = { spec ->
                 object : TtsEngine {
                     override val engineType = spec.engineType
@@ -703,10 +708,10 @@ class EndToEndStabilizationTest {
 
         val controller = AudioPlaybackController(
             context = context,
-            bookDao = db.bookDao(),
-            settingsRepository = settingsRepo,
-            storageManager = storageManager,
-            ttsEngineManager = ttsManager,
+            persistenceGateway = RoomPlaybackPersistenceGateway(db.bookDao()),
+            settingsGateway = settingsRepo,
+            audioCacheGateway = DiskAudioCacheGateway { storageManager.audioCacheRoot },
+            ttsRuntimeGateway = ttsManager,
             trackFactory = trackFactory
         )
 

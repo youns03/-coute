@@ -29,7 +29,6 @@ class ModelStorageManager(
     private val modelCatalog: ModelCatalogProvider = ModelCatalog
 ) : ModelStorageGateway {
 
-    private val installLocks = ConcurrentHashMap<String, Any>()
     private val sharedEspeakInstallMutex = Mutex()
 
     /**
@@ -136,7 +135,7 @@ class ModelStorageManager(
         downloadedFile: File,
         deferCommitConfirmation: Boolean
     ): Result<File> = withContext(Dispatchers.IO) {
-        synchronized(installLocks.getOrPut(spec.id) { Any() }) {
+        synchronized(lockFor(permanentModelsRoot, spec.id)) {
             runCatching {
                 requireValidModelId(spec.id)
                 if (!downloadedFile.exists()) error("الملف المؤقت غير موجود.")
@@ -225,7 +224,7 @@ class ModelStorageManager(
      * Until confirmation, startup recovery rolls the transaction back to the previous model.
      */
     override fun confirmInstalledPackage(spec: ModelSpec): Result<Unit> =
-        synchronized(installLocks.getOrPut(spec.id) { Any() }) {
+        synchronized(lockFor(permanentModelsRoot, spec.id)) {
             runCatching {
                 requireValidModelId(spec.id)
                 val finalDir = getInstalledModelDir(spec.id)
@@ -247,7 +246,7 @@ class ModelStorageManager(
 
     /** Roll back a pending install when the native engine cannot load the verified files. */
     override fun rollbackInstalledPackage(modelId: String): Boolean =
-        synchronized(installLocks.getOrPut(modelId) { Any() }) {
+        synchronized(lockFor(permanentModelsRoot, modelId)) {
             runCatching {
                 requireValidModelId(modelId)
                 rollbackPendingInstall(modelId)
@@ -272,7 +271,7 @@ class ModelStorageManager(
             if (modelId.isNotBlank() && modelId != "." && modelId != ".." &&
                 '/' !in modelId && '\\' !in modelId
             ) {
-                synchronized(installLocks.getOrPut(modelId) { Any() }) {
+                synchronized(lockFor(permanentModelsRoot, modelId)) {
                     recoverPendingInstall(modelId)
                 }
             }
@@ -651,6 +650,12 @@ class ModelStorageManager(
 
     companion object {
         const val INTEGRITY_MANIFEST_FILE = ".integrity.sha256"
+        private val sharedInstallLocks = ConcurrentHashMap<String, Any>()
+
+        private fun lockFor(rootDir: File, modelId: String): Any {
+            val rootKey = runCatching { rootDir.canonicalPath }.getOrElse { rootDir.absolutePath }
+            return sharedInstallLocks.getOrPut("$rootKey::$modelId") { Any() }
+        }
     }
 
     override fun resolveKokoroModelFile(modelDir: File): File? =
@@ -682,7 +687,7 @@ class ModelStorageManager(
     }
 
     override fun deleteModelFiles(modelId: String): Boolean =
-        synchronized(installLocks.getOrPut(modelId) { Any() }) {
+        synchronized(lockFor(permanentModelsRoot, modelId)) {
             val dir = getInstalledModelDir(modelId)
             val artifacts = listOf(
                 getTempPartFile(modelId),

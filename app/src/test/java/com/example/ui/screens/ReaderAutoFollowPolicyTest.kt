@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import com.example.audio.PlaybackStatus
+import com.example.domain.PlaybackStatus
 import com.example.ui.theme.InkBackgroundDark
 import com.example.ui.theme.InkSurfaceDark
 import com.example.ui.theme.InkSurfaceVariantDark

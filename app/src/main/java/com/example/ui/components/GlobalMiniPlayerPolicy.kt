@@ -1,6 +1,6 @@
 package com.example.ui.components
 
-import com.example.audio.PlaybackStatus
+import com.example.domain.PlaybackStatus
 
 internal fun shouldShowGlobalMiniPlayer(
     status: PlaybackStatus,

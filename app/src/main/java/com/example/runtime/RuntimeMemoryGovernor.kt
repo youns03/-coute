@@ -1,8 +1,8 @@
 package com.example.runtime
 
 import android.content.Context
+import com.example.contracts.DeviceHardwareProbe
 import com.example.contracts.MemoryGovernorGateway
-import com.example.domain.MemoryDiagnostics
 import com.example.domain.MemoryGovernorSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +31,8 @@ class RuntimeMemoryGovernor(
     private val releaseTtsEngine: suspend () -> Unit,
     private val isAsrBusyProvider: () -> Boolean,
     private val isAsrLoadedProvider: () -> Boolean,
-    private val releaseAsrEngine: suspend () -> Unit
+    private val releaseAsrEngine: suspend () -> Unit,
+    private val hardwareProbe: DeviceHardwareProbe = AndroidDeviceHardwareProbe(context)
 ) : MemoryGovernorGateway {
     companion object {
         const val DEFAULT_IDLE_TIMEOUT_MS = 120_000L
@@ -75,8 +76,8 @@ class RuntimeMemoryGovernor(
 
     override suspend fun evaluateAndEnforce() {
         val now = nowProvider()
-        val hw = runCatching { MemoryDiagnostics.getDeviceHardwareInfo(context) }.getOrNull()
-        val pssMb = runCatching { MemoryDiagnostics.getProcessPssMb(context) }.getOrDefault(0f)
+        val hw = runCatching { hardwareProbe.getDeviceHardwareInfo() }.getOrNull()
+        val pssMb = runCatching { hardwareProbe.getProcessPssMb() }.getOrDefault(0f)
         val availMb = hw?.availableRamMb ?: 0L
         val lowMemoryPressure = availMb in 1L..LOW_HEADROOM_THRESHOLD_MB
 

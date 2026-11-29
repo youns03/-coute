@@ -8,14 +8,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.LibraryRepository
-import com.example.data.importengine.DocumentExtractionOptions
+import com.example.data.RoomRecentActivityGateway
+import com.example.data.RoomTranslationJobStore
 import com.example.data.importengine.FormatDetector
 import com.example.data.importengine.PdfDocumentParser
-import com.example.data.importengine.PdfExtractionMode
 import com.example.data.importengine.PdfPageOcrEngine
-import com.example.data.importengine.SupportedImportFormat
+import com.example.domain.DocumentExtractionOptions
+import com.example.domain.PdfExtractionMode
+import com.example.domain.SourceLanguage
+import com.example.domain.SupportedImportFormat
 import com.example.translation.FileTranslationRepository
-import com.example.translation.SourceLanguage
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -599,7 +601,7 @@ class UnifiedFileImportTest {
     @Test
     fun `library repository persists imported DOCX and Arabic MD across Room DB reopen and deduplicates`() = runTest {
         val importer = BookImporter(context)
-        val repo = LibraryRepository(db.bookDao(), db.vocabularyDao(), importer, context, db.recentActivityDao())
+        val repo = LibraryRepository(db.bookDao(), db.vocabularyDao(), importer, context, RoomRecentActivityGateway(db.recentActivityDao()))
 
         val arMd = File(tempDir, "arabic_essay.md").apply {
             writeText(
@@ -645,7 +647,7 @@ class UnifiedFileImportTest {
     @Test
     fun `file translation repository builds chunks from DOCX SRT and guards Arabic source auto-detect`() = runTest {
         val importer = BookImporter(context)
-        val txRepo = FileTranslationRepository(context, db.translationJobDao(), importer, db.recentActivityDao())
+        val txRepo = FileTranslationRepository(context, RoomTranslationJobStore(db.translationJobDao()), importer, RoomRecentActivityGateway(db.recentActivityDao()))
 
         val docxFile = createSampleDocxFile(
             fileName = "for_translation.docx",
@@ -687,7 +689,7 @@ class UnifiedFileImportTest {
             }
         }
         val importer = BookImporter(context = context, pdfOcrEngine = slowOcr)
-        val repo = LibraryRepository(db.bookDao(), db.vocabularyDao(), importer, context, db.recentActivityDao())
+        val repo = LibraryRepository(db.bookDao(), db.vocabularyDao(), importer, context, RoomRecentActivityGateway(db.recentActivityDao()))
         val scannedPdf = createMixedOrScannedPdfFile("cancel_me.pdf", listOf(emptyList()))
 
         val job = launch(Dispatchers.IO) {

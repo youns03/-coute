@@ -7,29 +7,32 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AudioChunkCache
 import com.example.audio.AudioPlaybackController
 import com.example.audio.CachedAudioPayload
-import com.example.audio.PlaybackStatus
+import com.example.audio.DiskAudioCacheGateway
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.LibraryRepository
 import com.example.data.ModelRecordEntity
+import com.example.data.RoomModelRecordStore
+import com.example.data.RoomPlaybackPersistenceGateway
 import com.example.data.SettingsRepository
 import com.example.domain.AcceleratorMode
 import com.example.domain.ArchiveType
+import com.example.domain.DeviceHardwareInfo
 import com.example.domain.EngineType
+import com.example.domain.MemoryDiagnostics
 import com.example.domain.ModelCompatibilityStatus
 import com.example.domain.ModelInstallStatus
 import com.example.domain.ModelSpec
+import com.example.domain.PlaybackStatus
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.WordTimestampRange
 import com.example.models.ModelCatalog
 import com.example.models.ModelRepository
 import com.example.models.ModelStorageManager
-import com.example.tts.DeviceHardwareInfo
 import com.example.tts.KokoroLiteRtTtsEngine
 import com.example.tts.KokoroNativeSession
 import com.example.tts.KokoroSessionFactory
 import com.example.tts.KokoroSynthesisOutput
-import com.example.tts.MemoryDiagnostics
 import com.example.tts.PiperNativeSession
 import com.example.tts.PiperSessionFactory
 import com.example.tts.PiperSherpaTtsEngine
@@ -277,7 +280,7 @@ class PhaseFourArchitectureIntegrationTest {
             }
         }
 
-        val engine = KokoroLiteRtTtsEngine(context, storageManager, factory)
+        val engine = KokoroLiteRtTtsEngine(context, storageManager, ModelCatalog, factory)
         engine.initialize(kokoroSpec, dir, AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK).getOrThrow()
 
         val enChunks = engine.synthesizeStream("Reading develops knowledge.", "af_heart", 1.0f, "en-US").toList()
@@ -324,8 +327,14 @@ class PhaseFourArchitectureIntegrationTest {
             )
         )
 
-        val ttsManager = TtsEngineManager(context, storageManager)
-        val modelRepo = ModelRepository(context, db.modelRecordDao(), storageManager, ttsManager)
+        val ttsManager = TtsEngineManager(context, storageManager, ModelCatalog)
+        val modelRepo = ModelRepository(
+            context = context,
+            modelRecordStore = RoomModelRecordStore(db.modelRecordDao()),
+            storageManager = storageManager,
+            modelCatalog = ModelCatalog,
+            verifiers = listOf(ttsManager)
+        )
         modelRepo.reconcileStorageOnStartup()
 
         val afterTamper = db.modelRecordDao().getRecord(realSpec.id)
@@ -384,8 +393,14 @@ class PhaseFourArchitectureIntegrationTest {
             )
         )
 
-        val ttsManager = TtsEngineManager(context, storageManager)
-        val controller = AudioPlaybackController(context, db.bookDao(), settingsRepo, storageManager, ttsManager)
+        val ttsManager = TtsEngineManager(context, storageManager, ModelCatalog)
+        val controller = AudioPlaybackController(
+            context = context,
+            persistenceGateway = RoomPlaybackPersistenceGateway(db.bookDao()),
+            settingsGateway = settingsRepo,
+            audioCacheGateway = DiskAudioCacheGateway { storageManager.audioCacheRoot },
+            ttsRuntimeGateway = ttsManager
+        )
         controller.playChapterFrom("en_book_test", "English Sample", 0, "Chapter 1", 0, "en")
 
         var tries = 0

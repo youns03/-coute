@@ -12,28 +12,29 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AudioPlaybackController
 import com.example.audio.AudioTrackHandle
 import com.example.audio.AudioTrackHandleFactory
-import com.example.audio.PlaybackStatus
+import com.example.audio.DiskAudioCacheGateway
+import com.example.contracts.TranslationEngine
+import com.example.contracts.TtsEngine
 import com.example.data.AppDatabase
 import com.example.data.BookEntity
-import com.example.data.BookImporter
 import com.example.data.ChapterEntity
 import com.example.data.LibraryRepository
 import com.example.data.ParagraphTranslationEntity
+import com.example.data.RoomPlaybackPersistenceGateway
 import com.example.data.SentenceEntity
 import com.example.data.SettingsRepository
+import com.example.data.toDomain
 import com.example.domain.AcceleratorMode
-import com.example.domain.ArchiveType
 import com.example.domain.ModelSpec
+import com.example.domain.PlaybackStatus
+import com.example.domain.TranslationDirection
 import com.example.domain.TtsStreamChunk
 import com.example.domain.TtsSynthesisResult
 import com.example.models.ModelCatalog
 import com.example.models.ModelStorageManager
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationEngine
 import com.example.tts.PiperNativeSession
 import com.example.tts.PiperSessionFactory
 import com.example.tts.PiperSherpaTtsEngine
-import com.example.tts.TtsEngine
 import com.example.tts.TtsEngineManager
 import com.example.ui.viewmodel.PlayerAndLabViewModel
 import com.example.ui.viewmodel.ReaderViewModel
@@ -183,6 +184,7 @@ class StabilizationRegressionTest {
         val ttsManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
+            modelCatalog = ModelCatalog,
             engineFactory = { spec ->
                 object : TtsEngine {
                     override val engineType = spec.engineType
@@ -238,10 +240,10 @@ class StabilizationRegressionTest {
         val trackHandle = RecordingAudioTrackHandle()
         val controller = AudioPlaybackController(
             context = context,
-            bookDao = db.bookDao(),
-            settingsRepository = settingsRepo,
-            storageManager = storageManager,
-            ttsEngineManager = ttsManager,
+            persistenceGateway = RoomPlaybackPersistenceGateway(db.bookDao()),
+            settingsGateway = settingsRepo,
+            audioCacheGateway = DiskAudioCacheGateway { storageManager.audioCacheRoot },
+            ttsRuntimeGateway = ttsManager,
             trackFactory = AudioTrackHandleFactory { trackHandle to false },
             playbackDispatcher = Dispatchers.IO
         )
@@ -446,7 +448,7 @@ class StabilizationRegressionTest {
     @Test
     fun `playerAndLabViewModel rejects invalid WAV headers gracefully with lastError`(): Unit = runBlocking {
         val app = context as EcouteApplication
-        val vm = PlayerAndLabViewModel(app)
+        val vm = app.container.viewModelFactory.create(PlayerAndLabViewModel::class.java)
 
         val nonRiff = File(context.cacheDir, "corrupt_non_riff.wav").apply {
             writeBytes(ByteArray(64) { 0x55 })
@@ -547,7 +549,7 @@ class StabilizationRegressionTest {
         )
         app.settingsRepository.setShowInlineTranslations(false)
 
-        val vm = ReaderViewModel(app)
+        val vm = app.container.viewModelFactory.create(ReaderViewModel::class.java)
         val collectJob = launch { vm.readerState.collect {} }
         vm.openBook("long_para_book")
         awaitUntil { vm.readerState.value.book?.id == "long_para_book" && vm.readerState.value.sentences.size == 18 }
@@ -559,14 +561,14 @@ class StabilizationRegressionTest {
         assertEquals("AR:Paragraphe 17.", vm.readerState.value.paragraphTranslations[17])
 
         // Re-opening via fresh ViewModel restores persisted paragraph translations from Room
-        val freshVm = ReaderViewModel(app)
+        val freshVm = app.container.viewModelFactory.create(ReaderViewModel::class.java)
         val freshCollectJob = launch { freshVm.readerState.collect {} }
         freshVm.openBook("long_para_book")
         awaitUntil { freshVm.readerState.value.paragraphTranslations.size == 18 }
         assertEquals("AR:Paragraphe 17.", freshVm.readerState.value.paragraphTranslations[17])
 
         // Save paragraph to vocabulary
-        val firstPara = listOf(sentences.first())
+        val firstPara = listOf(sentences.first().toDomain())
         freshVm.saveParagraphToVocab(firstPara, "AR:Paragraphe 0.")
         awaitUntil {
             runBlocking { app.database.vocabularyDao().findByFrenchTerm("Paragraphe 0.") != null }

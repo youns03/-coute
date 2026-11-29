@@ -14,8 +14,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class AudioSamplePlayer : AudioSamplePlayerGateway {
-    override suspend fun playWavFile(path: String) = withContext(Dispatchers.IO) {
-        val file = File(path)
+    override suspend fun playWavFile(path: String) {
+        withContext(Dispatchers.IO) {
+            val file = File(path)
         if (!file.exists() || !file.isFile) {
             error("ملف العينة الصوتية غير موجود.")
         }
@@ -93,6 +94,7 @@ class AudioSamplePlayer : AudioSamplePlayerGateway {
             } finally {
                 runCatching { track.release() }
             }
+        }
         }
     }
 }

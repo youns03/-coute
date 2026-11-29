@@ -52,7 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.VocabularyEntity
+import com.example.domain.VocabularyItem
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.theme.ArabicSansFamily
@@ -62,14 +62,14 @@ import com.example.ui.theme.LocalEcouteAtelierColors
 @Composable
 fun VocabularyScreen(
     query: String,
-    entries: List<VocabularyEntity>,
+    entries: List<VocabularyItem>,
     onQueryChange: (String) -> Unit,
     onPronounce: (String) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val atelier = LocalEcouteAtelierColors.current
-    var pendingDeleteVocab by remember { mutableStateOf<VocabularyEntity?>(null) }
+    var pendingDeleteVocab by remember { mutableStateOf<VocabularyItem?>(null) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(

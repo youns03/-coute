@@ -54,15 +54,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.UserSettings
 import com.example.domain.AcceleratorMode
+import com.example.domain.DeviceHardwareInfo
+import com.example.domain.LicenseRecord
 import com.example.domain.SpeedControlMode
-import com.example.models.ModelCatalog
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationManagerUiState
-import com.example.translation.TranslationModelCatalog
-import com.example.translation.TranslationPackStatus
-import com.example.tts.DeviceHardwareInfo
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationManagerUiState
+import com.example.domain.TranslationModelCatalog
+import com.example.domain.TranslationPackStatus
+import com.example.domain.UserSettings
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.MonospaceMetricPill
@@ -76,6 +76,7 @@ fun SettingsScreen(
     settings: UserSettings,
     translationState: TranslationManagerUiState,
     hardwareInfo: DeviceHardwareInfo,
+    licenseRecords: List<LicenseRecord> = emptyList(),
     onAcceleratorSelected: (AcceleratorMode) -> Unit,
     onSpeedModeSelected: (SpeedControlMode) -> Unit,
     onNightModeChange: (Boolean) -> Unit,
@@ -405,13 +406,13 @@ fun SettingsScreen(
                     EditorialSectionHeader(
                         titleAr = stringResource(R.string.settings_licenses_title),
                         folioTag = "Licences",
-                        countBadge = "${ModelCatalog.licenseLedger.size}",
+                        countBadge = "${licenseRecords.size}",
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            items(ModelCatalog.licenseLedger) { rec ->
+            items(licenseRecords) { rec ->
                 AtelierCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(

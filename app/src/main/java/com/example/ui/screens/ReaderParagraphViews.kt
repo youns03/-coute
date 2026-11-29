@@ -70,9 +70,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.audio.PlaybackStatus
-import com.example.data.SentenceEntity
-import com.example.data.importengine.LanguageDetector
+import com.example.domain.PlaybackStatus
+import com.example.domain.ScriptDirectionDetector
+import com.example.domain.Sentence
 import com.example.ui.components.AtelierCard
 import com.example.ui.theme.ArabicSansFamily
 import com.example.ui.theme.FrenchSerifFamily
@@ -90,7 +90,7 @@ enum class ParagraphPresentationMode {
 @Composable
 internal fun ReaderParagraphItem(
     paragraphIndex: Int,
-    paragraphSentences: List<SentenceEntity>,
+    paragraphSentences: List<Sentence>,
     isArabicSource: Boolean,
     isActiveParagraph: Boolean,
     isSelectedParagraph: Boolean,
@@ -109,11 +109,11 @@ internal fun ReaderParagraphItem(
     readerLineHeightMultiplier: Float,
     presentationMode: ParagraphPresentationMode,
     onSelectParagraph: (Int) -> Unit,
-    onTranslateOrToggleParagraph: (Int, List<SentenceEntity>) -> Unit,
-    onWordTapped: (String, SentenceEntity) -> Unit,
-    onPlayFromSentence: (SentenceEntity) -> Unit,
-    onSaveParagraphVocab: (List<SentenceEntity>, String) -> Unit,
-    onSaveSentenceVocab: (SentenceEntity, String) -> Unit,
+    onTranslateOrToggleParagraph: (Int, List<Sentence>) -> Unit,
+    onWordTapped: (String, Sentence) -> Unit,
+    onPlayFromSentence: (Sentence) -> Unit,
+    onSaveParagraphVocab: (List<Sentence>, String) -> Unit,
+    onSaveSentenceVocab: (Sentence, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val atelier = LocalEcouteAtelierColors.current
@@ -176,7 +176,7 @@ internal fun ReaderParagraphItem(
             Spacer(Modifier.height(6.dp))
 
             val isArabicParagraph = remember(isArabicSource, paragraphSentences) {
-                isArabicSource || LanguageDetector.isArabicText(
+                isArabicSource || ScriptDirectionDetector.isArabicText(
                     paragraphSentences.joinToString(" ") { it.originalText }
                 )
             }
@@ -474,12 +474,12 @@ internal fun ParagraphTranslateIconButton(
 @Composable
 private fun ParagraphTranslationSection(
     paragraphIndex: Int,
-    paragraphSentences: List<SentenceEntity>,
+    paragraphSentences: List<Sentence>,
     isParagraphTranslating: Boolean,
     cachedParagraphTranslation: String?,
     translationFontSp: Float,
-    onSaveParagraphVocab: (List<SentenceEntity>, String) -> Unit,
-    onSaveSentenceVocab: (SentenceEntity, String) -> Unit
+    onSaveParagraphVocab: (List<Sentence>, String) -> Unit,
+    onSaveSentenceVocab: (Sentence, String) -> Unit
 ) {
     val atelier = LocalEcouteAtelierColors.current
     val resolvedTranslation = cachedParagraphTranslation?.takeIf(String::isNotBlank)
@@ -604,7 +604,7 @@ private fun ParagraphTranslationSection(
 }
 
 internal fun buildParagraphAnnotatedString(
-    sentences: List<SentenceEntity>,
+    sentences: List<Sentence>,
     activeSentenceIndex: Int,
     activeWordStart: Int,
     activeWordEnd: Int,

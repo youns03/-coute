@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.LibraryRepository
+import com.example.data.RoomModelRecordStore
 import com.example.domain.ArchiveType
 import com.example.domain.BenchmarkCorpus
 import com.example.domain.EngineType
@@ -515,12 +516,13 @@ class ModelStorageAndDatabaseTest {
 
     @Test
     fun `model repository protects active model from deletion`() = runTest {
-        val ttsManager = TtsEngineManager(context, storageManager)
+        val ttsManager = TtsEngineManager(context, storageManager, ModelCatalog)
         val modelRepo = ModelRepository(
             context = context,
-            modelRecordDao = db.modelRecordDao(),
+            modelRecordStore = RoomModelRecordStore(db.modelRecordDao()),
             storageManager = storageManager,
-            ttsEngineManager = ttsManager
+            modelCatalog = ModelCatalog,
+            verifiers = listOf(ttsManager)
         )
         val res = modelRepo.deleteInstalledModel(
             modelId = "kokoro-82m-gpu-fp16",

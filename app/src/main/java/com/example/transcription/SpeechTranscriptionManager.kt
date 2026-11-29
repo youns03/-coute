@@ -3,7 +3,9 @@ package com.example.transcription
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.contracts.AppContainerProvider
 import com.example.contracts.AudioTranscriptionGateway
+import com.example.contracts.DeviceHardwareProbe
 import com.example.contracts.LibraryContentGateway
 import com.example.contracts.ModelCatalogProvider
 import com.example.contracts.ModelStorageGateway
@@ -54,7 +56,8 @@ class SpeechTranscriptionManager internal constructor(
     private val settingsGateway: SettingsGateway,
     private val recognitionEngine: SpeechRecognitionEngine,
     private val audioDecoder: (File) -> DecodedMonoAudio = AudioDecoder::decodeFileToMono16k,
-    private val packageVerifier: ((ModelSpec) -> Boolean)? = null
+    private val packageVerifier: ((ModelSpec) -> Boolean)? = null,
+    private val hardwareProbe: DeviceHardwareProbe? = null
 ) : AudioTranscriptionGateway {
 
     constructor(
@@ -65,7 +68,8 @@ class SpeechTranscriptionManager internal constructor(
         recentActivityGateway: RecentActivityGateway,
         taskCoordinator: TaskCoordinatorGateway,
         settingsGateway: SettingsGateway,
-        recognitionEngine: SpeechRecognitionEngine = SherpaSpeechRecognitionEngine(context, storageManager)
+        recognitionEngine: SpeechRecognitionEngine = SherpaSpeechRecognitionEngine(context, storageManager),
+        hardwareProbe: DeviceHardwareProbe? = null
     ) : this(
         context = context,
         storageManager = storageManager,
@@ -76,8 +80,23 @@ class SpeechTranscriptionManager internal constructor(
         settingsGateway = settingsGateway,
         recognitionEngine = recognitionEngine,
         audioDecoder = AudioDecoder::decodeFileToMono16k,
-        packageVerifier = null
+        packageVerifier = null,
+        hardwareProbe = hardwareProbe
     )
+
+    private fun readHardwareInfo() =
+        (hardwareProbe ?: runCatching { (context.applicationContext as? AppContainerProvider)?.container?.hardwareProbe }.getOrNull())
+            ?.getDeviceHardwareInfo()
+            ?: com.example.domain.DeviceHardwareInfo(
+                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                primaryAbi = android.os.Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown",
+                supportedAbis = android.os.Build.SUPPORTED_ABIS?.toList().orEmpty(),
+                is64BitSupported = android.os.Build.SUPPORTED_ABIS?.any { it.contains("64") } == true,
+                totalRamMb = 0L,
+                availableRamMb = 0L,
+                androidVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
+                sdkInt = android.os.Build.VERSION.SDK_INT
+            )
 
     private val mutex = Mutex()
 
@@ -106,7 +125,7 @@ class SpeechTranscriptionManager internal constructor(
         packageVerifier?.invoke(spec) ?: storageManager.verifyInstalledPackage(spec, verifyIntegrity = true)
 
     override fun resolveReadyAsrModel(preferredId: String): Result<ModelSpec> {
-        val hw = MemoryDiagnostics.getDeviceHardwareInfo(context)
+        val hw = readHardwareInfo()
         val preferred = modelCatalog.findById(preferredId)?.takeIf { it.engineType == EngineType.SHERPA_ASR }
         if (preferred != null && verifyPackageReady(preferred) &&
             MemoryDiagnostics.evaluateRuntimeMemoryForLoad(preferred, hw).isSupported

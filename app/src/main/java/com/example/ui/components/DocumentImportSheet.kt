@@ -57,14 +57,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.importengine.FileInspectionPreview
-import com.example.data.importengine.ImportFormatCategory
-import com.example.data.importengine.PdfExtractionMode
-import com.example.data.importengine.SupportedImportFormat
-import com.example.ui.screens.formatBytes
+import com.example.domain.ByteSizeFormatter
+import com.example.domain.DocumentImportQueueState
+import com.example.domain.FileInspectionPreview
+import com.example.domain.ImportFormatCategory
+import com.example.domain.PdfExtractionMode
+import com.example.domain.SupportedImportFormat
 import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.StudioMonoFamily
-import com.example.ui.viewmodel.DocumentImportQueueState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -383,7 +383,7 @@ private fun InspectedFileRow(
                     )
                     if (preview.fileSizeBytes > 0L) {
                         Text(
-                            text = formatBytes(preview.fileSizeBytes),
+                            text = ByteSizeFormatter.formatBytes(preview.fileSizeBytes),
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMonoFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

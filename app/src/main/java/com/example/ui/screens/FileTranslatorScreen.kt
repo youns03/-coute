@@ -73,16 +73,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.TranslationChunkEntity
-import com.example.data.TranslationJobEntity
-import com.example.data.importengine.LanguageDetector
-import com.example.data.importengine.PdfExtractionMode
-import com.example.data.importengine.SupportedImportFormat
-import com.example.translation.ExportMode
-import com.example.translation.SourceLanguage
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationManagerUiState
-import com.example.translation.TranslationPackStatus
+import com.example.domain.DocumentImportQueueState
+import com.example.domain.ExportMode
+import com.example.domain.PdfExtractionMode
+import com.example.domain.ScriptDirectionDetector
+import com.example.domain.SourceLanguage
+import com.example.domain.SupportedImportFormat
+import com.example.domain.TranslationChunk
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationJob
+import com.example.domain.TranslationManagerUiState
+import com.example.domain.TranslationPackStatus
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.DocumentImportQueueSheet
 import com.example.ui.components.EditorialSectionHeader
@@ -92,21 +93,20 @@ import com.example.ui.theme.EditorialDisplayFamily
 import com.example.ui.theme.FrenchSerifFamily
 import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.StudioMonoFamily
-import com.example.ui.viewmodel.DocumentImportQueueState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileTranslatorScreen(
     selectedSourceLanguage: SourceLanguage,
     translationManagerState: TranslationManagerUiState,
-    jobs: List<TranslationJobEntity>,
+    jobs: List<TranslationJob>,
     previewJobId: String?,
-    previewChunks: List<TranslationChunkEntity>,
+    previewChunks: List<TranslationChunk>,
     isImporting: Boolean,
     statusBanner: String?,
     onSelectSourceLanguage: (SourceLanguage) -> Unit,
     onImportFile: (Uri) -> Unit,
-    onStartOrResumeJob: (TranslationJobEntity) -> Unit,
+    onStartOrResumeJob: (TranslationJob) -> Unit,
     onPauseJob: (String) -> Unit,
     onDeleteJob: (String) -> Unit,
     onChangeJobLanguage: (String, SourceLanguage) -> Unit,
@@ -125,10 +125,10 @@ fun FileTranslatorScreen(
     onCancelQueuedImport: () -> Unit = {}
 ) {
     val atelier = LocalEcouteAtelierColors.current
-    var pendingExportRequest by remember { mutableStateOf<Pair<TranslationJobEntity, ExportMode>?>(null) }
-    var exportChoiceJob by remember { mutableStateOf<TranslationJobEntity?>(null) }
-    var languageResetConfirm by remember { mutableStateOf<Pair<TranslationJobEntity, SourceLanguage>?>(null) }
-    var pendingDeleteJob by remember { mutableStateOf<TranslationJobEntity?>(null) }
+    var pendingExportRequest by remember { mutableStateOf<Pair<TranslationJob, ExportMode>?>(null) }
+    var exportChoiceJob by remember { mutableStateOf<TranslationJob?>(null) }
+    var languageResetConfirm by remember { mutableStateOf<Pair<TranslationJob, SourceLanguage>?>(null) }
+    var pendingDeleteJob by remember { mutableStateOf<TranslationJob?>(null) }
 
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -521,7 +521,7 @@ fun FileTranslatorScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                val origIsArabic = LanguageDetector.isArabicText(chunk.originalText)
+                                val origIsArabic = ScriptDirectionDetector.isArabicText(chunk.originalText)
                                 CompositionLocalProvider(
                                     LocalLayoutDirection provides if (origIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                                 ) {
@@ -676,7 +676,7 @@ fun FileTranslatorScreen(
 
 @Composable
 private fun TranslationJobCard(
-    job: TranslationJobEntity,
+    job: TranslationJob,
     onStartOrResume: () -> Unit,
     onPause: () -> Unit,
     onToggleLanguage: () -> Unit,
@@ -715,7 +715,7 @@ private fun TranslationJobCard(
                 verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val titleIsArabic = LanguageDetector.isArabicText(job.title)
+                    val titleIsArabic = ScriptDirectionDetector.isArabicText(job.title)
                     CompositionLocalProvider(
                         LocalLayoutDirection provides if (titleIsArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
                     ) {

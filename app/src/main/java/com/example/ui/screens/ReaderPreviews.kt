@@ -8,22 +8,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
-import com.example.audio.PlaybackStatus
-import com.example.audio.PlaybackUiState
-import com.example.data.BookEntity
-import com.example.data.ChapterEntity
-import com.example.data.SentenceEntity
-import com.example.data.UserSettings
-import com.example.translation.DirectionPackState
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationManagerUiState
-import com.example.translation.TranslationPackStatus
+import com.example.domain.Book
+import com.example.domain.Chapter
+import com.example.domain.DirectionPackState
+import com.example.domain.PlaybackStatus
+import com.example.domain.PlaybackUiState
+import com.example.domain.ReaderUiState
+import com.example.domain.Sentence
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationManagerUiState
+import com.example.domain.TranslationPackStatus
+import com.example.domain.UserSettings
 import com.example.ui.components.EcouteAtelierBackdrop
 import com.example.ui.theme.EcouteTheme
-import com.example.ui.viewmodel.ReaderUiState
 
 private object ReaderPreviewFixtures {
-    val sampleBook = BookEntity(
+    val sampleBook = Book(
         id = "preview_book_en",
         title = "The Joy of Calm Reading",
         author = "Écoute Press",
@@ -34,13 +34,13 @@ private object ReaderPreviewFixtures {
     )
 
     val sampleChapters = listOf(
-        ChapterEntity(id = 1, bookId = sampleBook.id, chapterIndex = 0, title = "Chapter 1: Morning Quiet", sentenceCount = 6),
-        ChapterEntity(id = 2, bookId = sampleBook.id, chapterIndex = 1, title = "Chapter 2: The Art of Listening", sentenceCount = 6),
-        ChapterEntity(id = 3, bookId = sampleBook.id, chapterIndex = 2, title = "Chapter 3: Evening Reflection", sentenceCount = 6)
+        Chapter(id = 1, bookId = sampleBook.id, chapterIndex = 0, title = "Chapter 1: Morning Quiet", sentenceCount = 6),
+        Chapter(id = 2, bookId = sampleBook.id, chapterIndex = 1, title = "Chapter 2: The Art of Listening", sentenceCount = 6),
+        Chapter(id = 3, bookId = sampleBook.id, chapterIndex = 2, title = "Chapter 3: Evening Reflection", sentenceCount = 6)
     )
 
     val sampleSentences = listOf(
-        SentenceEntity(
+        Sentence(
             id = 101L,
             bookId = sampleBook.id,
             chapterIndex = 0,
@@ -50,7 +50,7 @@ private object ReaderPreviewFixtures {
             spokenText = "A quiet room changes how we hear each phrase.",
             cachedArabicTranslation = "تُغيّر الغرفة الهادئة طريقتنا في سماع كل عبارة."
         ),
-        SentenceEntity(
+        Sentence(
             id = 102L,
             bookId = sampleBook.id,
             chapterIndex = 0,
@@ -60,7 +60,7 @@ private object ReaderPreviewFixtures {
             spokenText = "When the voice slows down, meaning settles into memory naturally.",
             cachedArabicTranslation = "وعندما يتباطأ الصوت، يستقر المعنى في الذاكرة بصورة طبيعية."
         ),
-        SentenceEntity(
+        Sentence(
             id = 103L,
             bookId = sampleBook.id,
             chapterIndex = 0,
@@ -70,7 +70,7 @@ private object ReaderPreviewFixtures {
             spokenText = "Reading alongside native speech turns difficult passages into familiar companions.",
             cachedArabicTranslation = "القراءة بالتزامن مع النطق السليم تحوّل المقاطع الصعبة إلى نصوص مألوفة."
         ),
-        SentenceEntity(
+        Sentence(
             id = 104L,
             bookId = sampleBook.id,
             chapterIndex = 0,

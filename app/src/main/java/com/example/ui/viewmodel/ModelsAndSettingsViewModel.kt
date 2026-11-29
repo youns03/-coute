@@ -1,20 +1,30 @@
 package com.example.ui.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.EcouteApplication
-import com.example.data.UserSettings
+import com.example.contracts.AudioTranscriptionGateway
+import com.example.contracts.MemoryGovernorGateway
+import com.example.contracts.ModelCatalogProvider
+import com.example.contracts.ModelRepositoryGateway
+import com.example.contracts.PlaybackGateway
+import com.example.contracts.SettingsGateway
+import com.example.contracts.TranslationGateway
+import com.example.contracts.TtsRuntimeGateway
 import com.example.domain.AcceleratorMode
+import com.example.domain.DeviceHardwareInfo
+import com.example.domain.EngineRuntimeState
+import com.example.domain.MemoryGovernorSnapshot
+import com.example.domain.ModelCompatibilityReport
 import com.example.domain.ModelInstallStatus
+import com.example.domain.ModelRole
+import com.example.domain.ModelSpec
+import com.example.domain.ModelUiEntry
+import com.example.domain.PlaybackStatus
 import com.example.domain.SpeedControlMode
 import com.example.domain.StorageBreakdown
-import com.example.models.ModelUiEntry
-import com.example.translation.TranslationDirection
-import com.example.translation.TranslationManagerUiState
-import com.example.tts.DeviceHardwareInfo
-import com.example.tts.EngineRuntimeState
-import com.example.tts.MemoryDiagnostics
+import com.example.domain.TranslationDirection
+import com.example.domain.TranslationManagerUiState
+import com.example.domain.UserSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,12 +33,18 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class ModelsAndSettingsViewModel(application: Application) : AndroidViewModel(application) {
-    private val app = application as EcouteApplication
-    private val modelRepo = app.modelRepository
-    private val settingsRepo = app.settingsRepository
-    private val engineManager = app.translationEngineManager
-    private val ttsEngineManager = app.ttsEngineManager
+class ModelsAndSettingsViewModel(
+    private val modelRepo: ModelRepositoryGateway,
+    private val settingsRepo: SettingsGateway,
+    private val engineManager: TranslationGateway,
+    private val ttsEngineManager: TtsRuntimeGateway,
+    private val speechTranscriptionManager: AudioTranscriptionGateway,
+    private val playbackController: PlaybackGateway,
+    private val memoryGovernor: MemoryGovernorGateway,
+    private val modelCatalog: ModelCatalogProvider,
+    val hardwareInfo: DeviceHardwareInfo,
+    private val evaluateModelCompatibility: (ModelSpec) -> ModelCompatibilityReport
+) : ViewModel() {
 
     val settings: StateFlow<UserSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
@@ -41,7 +57,7 @@ class ModelsAndSettingsViewModel(application: Application) : AndroidViewModel(ap
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val engineRuntimeState: StateFlow<EngineRuntimeState> = ttsEngineManager.runtimeState
-    val memoryGovernorSnapshot: StateFlow<com.example.runtime.MemoryGovernorSnapshot> = app.memoryGovernor.snapshot
+    val memoryGovernorSnapshot: StateFlow<MemoryGovernorSnapshot> = memoryGovernor.snapshot
     val translationState: StateFlow<TranslationManagerUiState> = engineManager.state
 
     private val _storageBreakdown = MutableStateFlow(modelRepo.getStorageBreakdown())
@@ -50,36 +66,32 @@ class ModelsAndSettingsViewModel(application: Application) : AndroidViewModel(ap
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
 
-    val hardwareInfo: DeviceHardwareInfo = MemoryDiagnostics.getDeviceHardwareInfo(application)
-
     fun refreshStorageAndTranslation() {
         _storageBreakdown.value = modelRepo.getStorageBreakdown()
         viewModelScope.launch {
             engineManager.refreshAllStatuses()
-            app.memoryGovernor.evaluateAndEnforce()
+            memoryGovernor.evaluateAndEnforce()
         }
     }
 
     fun releaseIdleEnginesNow() {
         viewModelScope.launch {
-            val pbStatus = app.playbackController.state.value.status
-            if (pbStatus != com.example.audio.PlaybackStatus.PLAYING &&
-                pbStatus != com.example.audio.PlaybackStatus.BUFFERING
-            ) {
+            val pbStatus = playbackController.state.value.status
+            if (pbStatus != PlaybackStatus.PLAYING && pbStatus != PlaybackStatus.BUFFERING) {
                 ttsEngineManager.releaseActiveEngine()
             }
-            if (!app.speechTranscriptionManager.isTranscribing) {
-                app.speechTranscriptionManager.releaseActiveEngine()
+            if (!speechTranscriptionManager.isTranscribing) {
+                speechTranscriptionManager.releaseActiveEngine()
             }
-            app.memoryGovernor.evaluateAndEnforce()
+            memoryGovernor.evaluateAndEnforce()
             _actionMessage.value = "تم تحرير الذاكرة من المحركات الخاملة بنجاح."
         }
     }
 
     fun startOrResumeDownload(modelId: String) {
-        val spec = com.example.models.ModelCatalog.findById(modelId)
+        val spec = modelCatalog.findById(modelId)
         if (spec != null) {
-            val compat = MemoryDiagnostics.evaluateModelCompatibility(spec, app)
+            val compat = evaluateModelCompatibility(spec)
             if (!compat.isSupported) {
                 _actionMessage.value = compat.detailsAr ?: compat.summaryAr
                 return
@@ -109,11 +121,11 @@ class ModelsAndSettingsViewModel(application: Application) : AndroidViewModel(ap
             return
         }
         viewModelScope.launch {
-            if (entry.spec.role == com.example.domain.ModelRole.ASR) {
+            if (entry.spec.role == ModelRole.ASR) {
                 settingsRepo.setActiveAsrModelId(entry.spec.id)
                 _actionMessage.value = "تم تعيين «${entry.spec.displayName}» كنموذج التعرف على الكلام النشط."
             } else {
-                app.playbackController.stop()
+                playbackController.stop()
                 val res = ttsEngineManager.switchModel(entry.spec.id, settings.value.acceleratorMode)
                 res.onSuccess {
                     settingsRepo.setActiveModelId(entry.spec.id)
@@ -129,9 +141,9 @@ class ModelsAndSettingsViewModel(application: Application) : AndroidViewModel(ap
 
     fun deleteModel(modelId: String) {
         viewModelScope.launch {
-            val spec = com.example.models.ModelCatalog.findById(modelId)
-            val activeGuardId = if (spec?.role == com.example.domain.ModelRole.ASR) {
-                if (app.speechTranscriptionManager.isTranscribing && settings.value.activeAsrModelId == modelId) {
+            val spec = modelCatalog.findById(modelId)
+            val activeGuardId = if (spec?.role == ModelRole.ASR) {
+                if (speechTranscriptionManager.isTranscribing && settings.value.activeAsrModelId == modelId) {
                     modelId
                 } else ""
             } else {
@@ -151,7 +163,7 @@ class ModelsAndSettingsViewModel(application: Application) : AndroidViewModel(ap
         viewModelScope.launch {
             val loadedId = ttsEngineManager.runtimeState.value.loadedModelId
             if (loadedId != null) {
-                app.playbackController.stop()
+                playbackController.stop()
                 val res = ttsEngineManager.switchModel(loadedId, mode)
                 res.onSuccess {
                     settingsRepo.setAcceleratorMode(mode)
