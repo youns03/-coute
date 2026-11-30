@@ -298,6 +298,7 @@ class RuntimeClosureIntegrationTest {
         val chapter0Streaming = CompletableDeferred<Unit>()
         val chapter1Gate = CompletableDeferred<Unit>()
         val chapter1Streaming = CompletableDeferred<Unit>()
+        val ttsStreamInvocationCount = AtomicInteger(0)
         val ttsEngineManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
@@ -320,12 +321,12 @@ class RuntimeClosureIntegrationTest {
                             Result.success(TtsSynthesisResult(FloatArray(512) { 0.1f }, sampleRateHz, emptyList(), 1L, "CPU", false))
                         override fun synthesizeStream(spokenText: String, voiceId: String, speed: Float, locale: String): Flow<TtsStreamChunk> = flow {
                             emit(TtsStreamChunk(FloatArray(512) { 0.2f }, sampleRateHz, emptyList(), false))
-                            when {
-                                spokenText.contains("un") -> {
+                            when (ttsStreamInvocationCount.incrementAndGet()) {
+                                1 -> {
                                     chapter0Streaming.complete(Unit)
                                     chapter0Gate.await()
                                 }
-                                spokenText.contains("deux") -> {
+                                2 -> {
                                     chapter1Streaming.complete(Unit)
                                     chapter1Gate.await()
                                 }
