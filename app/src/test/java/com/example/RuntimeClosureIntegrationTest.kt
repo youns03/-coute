@@ -294,6 +294,8 @@ class RuntimeClosureIntegrationTest {
 
         val chapter0Gate = CompletableDeferred<Unit>()
         val chapter0Streaming = CompletableDeferred<Unit>()
+        val chapter1Gate = CompletableDeferred<Unit>()
+        val chapter1Streaming = CompletableDeferred<Unit>()
         val ttsEngineManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
@@ -316,9 +318,15 @@ class RuntimeClosureIntegrationTest {
                             Result.success(TtsSynthesisResult(FloatArray(512) { 0.1f }, sampleRateHz, emptyList(), 1L, "CPU", false))
                         override fun synthesizeStream(spokenText: String, voiceId: String, speed: Float, locale: String): Flow<TtsStreamChunk> = flow {
                             emit(TtsStreamChunk(FloatArray(512) { 0.2f }, sampleRateHz, emptyList(), false))
-                            if (spokenText.contains("un")) {
-                                chapter0Streaming.complete(Unit)
-                                chapter0Gate.await()
+                            when {
+                                spokenText.contains("un") -> {
+                                    chapter0Streaming.complete(Unit)
+                                    chapter0Gate.await()
+                                }
+                                spokenText.contains("deux") -> {
+                                    chapter1Streaming.complete(Unit)
+                                    chapter1Gate.await()
+                                }
                             }
                             emit(TtsStreamChunk(FloatArray(512) { 0.2f }, sampleRateHz, emptyList(), true))
                         }
@@ -437,10 +445,14 @@ class RuntimeClosureIntegrationTest {
 
             // Play chapter 1
             coordinator.togglePlayCurrentChapter()
+            // Keep chapter 1's first chunk blocked until PLAYING is observed. The fake
+            // stream is otherwise short enough to move to IDLE between polling intervals.
+            chapter1Streaming.await()
             awaitCondition {
                 playbackController.state.value.chapterIndex == 1 &&
                     playbackController.state.value.status == PlaybackStatus.PLAYING
             }
+            chapter1Gate.complete(Unit)
             awaitCondition { playbackController.state.value.status == PlaybackStatus.IDLE }
 
             // Stale chapter 0 paragraph translation must NOT have been saved after chapter switch
