@@ -881,6 +881,7 @@ class RuntimeClosureIntegrationTest {
             if (predicate()) return
             delay(20L)
         }
+        System.err.println("AWAIT_CONDITION_TIMEOUT: $description after ${timeoutMs}ms")
         assertTrue("$description timed out after ${timeoutMs}ms", predicate())
     }
 }
