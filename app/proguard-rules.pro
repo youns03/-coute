@@ -48,3 +48,7 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn okhttp3.**
+
+# PdfBox-Android references JP2Decoder for its optional JPEG2000 filter.
+# JP2Android is intentionally not bundled; PdfBox handles its absence at runtime.
+-dontwarn com.gemalto.jp2.JP2Decoder
