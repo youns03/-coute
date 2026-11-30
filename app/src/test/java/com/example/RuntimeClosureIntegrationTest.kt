@@ -299,6 +299,7 @@ class RuntimeClosureIntegrationTest {
         val chapter1Gate = CompletableDeferred<Unit>()
         val chapter1Streaming = CompletableDeferred<Unit>()
         var expectedTestChapter = 0
+        val observedSpeechTexts = Collections.synchronizedList(mutableListOf<String>())
         val ttsEngineManager = TtsEngineManager(
             context = context,
             storageManager = storageManager,
@@ -320,6 +321,7 @@ class RuntimeClosureIntegrationTest {
                         override suspend fun synthesize(spokenText: String, voiceId: String, speed: Float, locale: String) =
                             Result.success(TtsSynthesisResult(FloatArray(512) { 0.1f }, sampleRateHz, emptyList(), 1L, "CPU", false))
                         override fun synthesizeStream(spokenText: String, voiceId: String, speed: Float, locale: String): Flow<TtsStreamChunk> = flow {
+                            observedSpeechTexts += spokenText
                             emit(TtsStreamChunk(FloatArray(512) { 0.2f }, sampleRateHz, emptyList(), false))
                             when (expectedTestChapter) {
                                 0 -> {
@@ -452,7 +454,16 @@ class RuntimeClosureIntegrationTest {
             coordinator.togglePlayCurrentChapter()
             // Keep chapter 1's first chunk blocked until PLAYING is observed. The fake
             // stream is otherwise short enough to move to IDLE between polling intervals.
-            awaitCondition(description = "Chapter 2 TTS stream did not start; expected chapter=$expectedTestChapter") { chapter1Streaming.isCompleted }
+            awaitCondition(description = "Chapter 2 playback neither started its TTS stream nor reported an error") {
+                chapter1Streaming.isCompleted ||
+                    playbackController.state.value.status == PlaybackStatus.ERROR ||
+                    playbackController.state.value.status == PlaybackStatus.IDLE
+            }
+            assertTrue(
+                "Chapter 2 TTS stream did not start. playbackState=${playbackController.state.value}; " +
+                    "expectedTestChapter=${expectedTestChapter}; observedSpeechTexts=${observedSpeechTexts}",
+                chapter1Streaming.isCompleted
+            )
             awaitCondition(description = "Chapter 2 did not enter observable playback") {
                 playbackController.state.value.chapterIndex == 1 &&
                     playbackController.state.value.status == PlaybackStatus.PLAYING
