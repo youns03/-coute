@@ -408,7 +408,7 @@ class RuntimeClosureIntegrationTest {
         val tempBook = File.createTempFile("ecoute_chapters_", ".txt", context.cacheDir).apply {
             writeText(
                 """
-                Chapitre un commence ici.
+                Chapitre un commence ici. Le lecteur poursuit sa lecture avec attention et patience.
                 """.trimIndent()
             )
         }
