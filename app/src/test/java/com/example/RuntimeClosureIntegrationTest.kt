@@ -508,7 +508,6 @@ class RuntimeClosureIntegrationTest {
             val ch0Paragraphs = db.bookDao().observeParagraphTranslations(imported.id, 0, "fr").first()
             assertTrue("Stale chapter 0 translation must be ignored after chapter switch", ch0Paragraphs.isEmpty())
         } finally {
-            tempBook.delete()
             playbackController.stop()
         }
     }
