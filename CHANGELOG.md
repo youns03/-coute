@@ -4,11 +4,30 @@ Notable changes to Écoute are documented here. This file tracks repository chan
 
 ## Unreleased — main
 
-### Document and task foundations
-- Add PDF parsing and on-device text-recognition dependencies to support the expanding document-ingestion workflow.
-- Connect document ingestion entry points and expand the database/repository task plumbing.
-- Initialize shared local task coordination and memory-management integration.
-- These main-branch changes are development work and are not included in the published v1.0.4 APK.
+_No unreleased changes yet._
+
+## v1.0.5 — 2026-11-30
+
+### Unified local runtime
+- Introduce a central local runtime that coordinates speech, translation, task execution, and memory pressure.
+- Separate audio, reading, model, translation, and file workflows behind explicit contracts and dependency-injected services.
+- Add shared task coordination and more consistent resource lifecycle handling.
+
+### Documents and translation
+- Expand document ingestion for PDF, DOCX, EPUB, Markdown, HTML, TXT, SRT, and VTT sources.
+- Add PDF text-recognition support and improve structured extraction for supported document formats.
+- Strengthen file-translation processing and chunk handling for longer documents.
+
+### Reader and playback
+- Improve audio playback service boundaries and lifecycle handling while retaining Kokoro and Piper/Sherpa-ONNX support.
+- Preserve reader, synchronized listening, translation, library, and downloadable offline-model workflows.
+- Strengthen regression coverage for chapter switching, stale translation cancellation, and playback synchronization.
+
+### Build and verification
+- Verify unit tests, Android Lint, Kotlin compilation, and debug APK assembly in GitHub Actions.
+- Retain unit-test reports as CI artifacts when verification fails.
+- Publish signed ARM64 and universal APKs with SHA-256 checksums.
+- Speech and translation model packs remain separately downloadable and are not bundled in the APK.
 
 ## v1.0.4 — 2026-11-26
 
