@@ -19,6 +19,7 @@ import com.example.contracts.TtsEngine
 import com.example.contracts.TtsEngineFactory
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
+import com.example.data.BookEntity
 import com.example.data.ChapterEntity
 import com.example.data.SentenceEntity
 import com.example.data.LibraryRepository
@@ -278,7 +279,6 @@ class RuntimeClosureIntegrationTest {
             assertEquals(EngineLifecyclePhase.READY, ttsEngineManager.lifecycleSnapshot.value.phase)
             assertTrue(runtimeKernel.runtimeState.value.ttsLifecycle.activeModelId == piperSpec.id)
         } finally {
-            tempBook.delete()
             playbackController.stop()
         }
     }
@@ -405,47 +405,50 @@ class RuntimeClosureIntegrationTest {
             runtimeKernel = runtimeKernel
         )
 
-        val tempBook = File.createTempFile("ecoute_chapters_", ".txt", context.cacheDir).apply {
-            writeText(
-                """
-                Chapitre un commence ici. Le lecteur poursuit sa lecture avec attention et patience.
-                """.trimIndent()
+        val bookId = "chapter_switch_test"
+        db.bookDao().insertFullBook(
+            book = BookEntity(
+                id = bookId,
+                title = "ecoute_chapters_test",
+                author = "Test",
+                sourceType = "TEXT",
+                sourceLanguage = "fr",
+                totalChapters = 2,
+                totalSentences = 3
+            ),
+            chapters = listOf(
+                ChapterEntity(bookId = bookId, chapterIndex = 0, title = "Chapitre 1", sentenceCount = 2),
+                ChapterEntity(bookId = bookId, chapterIndex = 1, title = "Chapitre 2", sentenceCount = 1)
+            ),
+            sentences = listOf(
+                SentenceEntity(
+                    bookId = bookId,
+                    chapterIndex = 0,
+                    sentenceIndex = 0,
+                    paragraphIndex = 0,
+                    originalText = "Chapitre un commence ici.",
+                    spokenText = "Chapitre un commence ici."
+                ),
+                SentenceEntity(
+                    bookId = bookId,
+                    chapterIndex = 0,
+                    sentenceIndex = 1,
+                    paragraphIndex = 1,
+                    originalText = "Le lecteur poursuit sa lecture avec attention et patience.",
+                    spokenText = "Le lecteur poursuit sa lecture avec attention et patience."
+                ),
+                SentenceEntity(
+                    bookId = bookId,
+                    chapterIndex = 1,
+                    sentenceIndex = 0,
+                    paragraphIndex = 0,
+                    originalText = "Le chapitre deux arrive ensuite.",
+                    spokenText = "Le chapitre deux arrive ensuite."
+                )
             )
-        }
+        )
         try {
-            val imported = libraryRepo.importBookChecked(Uri.fromFile(tempBook)).getOrThrow().book
-            // Plain TXT import intentionally produces one section. Add a second Room chapter
-            // explicitly so this test exercises a real two-chapter book rather than selecting
-            // a chapter index that the importer never created.
-            val storedBook = db.bookDao().getBook(imported.id)!!
-            db.bookDao().insertBook(
-                storedBook.copy(
-                    totalChapters = 2,
-                    totalSentences = storedBook.totalSentences + 1
-                )
-            )
-            db.bookDao().insertChapters(
-                listOf(
-                    ChapterEntity(
-                        bookId = imported.id,
-                        chapterIndex = 1,
-                        title = "Chapitre 2",
-                        sentenceCount = 1
-                    )
-                )
-            )
-            db.bookDao().insertSentences(
-                listOf(
-                    SentenceEntity(
-                        bookId = imported.id,
-                        chapterIndex = 1,
-                        sentenceIndex = 0,
-                        paragraphIndex = 0,
-                        originalText = "Le chapitre deux arrive ensuite.",
-                        spokenText = "Le chapitre deux arrive ensuite."
-                    )
-                )
-            )
+            val imported = libraryRepo.getBook(bookId)!!
             val coordinator = ReadingSessionCoordinator(
                 scope = runtimeScope,
                 libraryContentGateway = libraryRepo,
