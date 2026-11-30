@@ -150,6 +150,7 @@ class RuntimeClosureIntegrationTest {
             recentActivityGateway = recentGateway
         )
         val taskCoordinator = LocalTaskCoordinator(runtimeScope)
+        val ttsStreamGate = CompletableDeferred<Unit>()
 
         val ttsEngineManager = TtsEngineManager(
             context = context,
@@ -157,7 +158,7 @@ class RuntimeClosureIntegrationTest {
             modelCatalog = ModelCatalog,
             engineFactories = mapOf(
                 EngineType.PIPER_SHERPA_ONNX to TtsEngineFactory { spec ->
-                    StreamingFakeTtsEngine(spec, sampleRateHz = 22_050)
+                    StreamingFakeTtsEngine(spec, sampleRateHz = 22_050, streamGate = ttsStreamGate)
                 }
             ),
             packageVerifier = { it.id == piperSpec.id },
@@ -246,12 +247,12 @@ class RuntimeClosureIntegrationTest {
             // StateFlow uses WhileSubscribed; mirror the ReaderScreen collector in this integration test.
             val readerStateCollector = runtimeScope.launch { coordinator.readerState.collect { } }
             coordinator.openBook(book.id)
-            awaitCondition { coordinator.readerState.value.book?.id == book.id && coordinator.readerState.value.sentences.isNotEmpty() }
+            awaitCondition(description = "Imported book reader state did not become ready") { coordinator.readerState.value.book?.id == book.id && coordinator.readerState.value.sentences.isNotEmpty() }
 
             // 1. Offline translation of the first sentence
             val firstSentence = coordinator.readerState.value.sentences.first()
             coordinator.toggleOrTranslateSentence(firstSentence)
-            awaitCondition {
+            awaitCondition(description = "Offline sentence translation was not persisted") {
                 db.bookDao().getChapterSentences(firstSentence.bookId, firstSentence.chapterIndex)
                     .firstOrNull { it.id == firstSentence.id }?.cachedArabicTranslation?.isNotBlank() == true
             }
@@ -262,15 +263,16 @@ class RuntimeClosureIntegrationTest {
 
             // 2. Synchronized TTS playback driven through LocalRuntimeKernel + AudioPlaybackController
             coordinator.playFromSentence(firstSentence)
-            awaitCondition {
+            awaitCondition(description = "Composite pipeline did not enter observable TTS playback") {
                 tracks.isNotEmpty() &&
                     tracks.first().framesWritten > 0 &&
                     playbackController.state.value.status == PlaybackStatus.PLAYING
             }
+            ttsStreamGate.complete(Unit)
             assertEquals(book.id, playbackController.state.value.bookId)
             assertEquals(0, playbackController.state.value.chapterIndex)
 
-            awaitCondition { playbackController.state.value.status == PlaybackStatus.IDLE }
+            awaitCondition(description = "Composite TTS playback did not finish after stream release") { playbackController.state.value.status == PlaybackStatus.IDLE }
             assertEquals(EngineLifecyclePhase.READY, ttsEngineManager.lifecycleSnapshot.value.phase)
             assertTrue(runtimeKernel.runtimeState.value.ttsLifecycle.activeModelId == piperSpec.id)
         } finally {
@@ -422,7 +424,7 @@ class RuntimeClosureIntegrationTest {
             // StateFlow uses WhileSubscribed; mirror the ReaderScreen collector in this integration test.
             val readerStateCollector = runtimeScope.launch { coordinator.readerState.collect { } }
             coordinator.openBook(imported.id)
-            awaitCondition { coordinator.readerState.value.sentences.isNotEmpty() }
+            awaitCondition(description = "Chapter-switch reader state did not load sentences") { coordinator.readerState.value.sentences.isNotEmpty() }
 
             val ch0Sentence = coordinator.readerState.value.sentences.first()
             coordinator.playFromSentence(ch0Sentence)
@@ -431,7 +433,7 @@ class RuntimeClosureIntegrationTest {
             // The fake engine may signal its first streamed chunk before the playback collector
             // has opened the AudioTrack (the runtime stream can be buffered). Wait for the
             // observable playback state and track factory together instead of racing first().
-            awaitCondition {
+            awaitCondition(description = "Chapter 1 did not enter observable playback") {
                 tracks.isNotEmpty() &&
                     playbackController.state.value.status == PlaybackStatus.PLAYING
             }
@@ -439,7 +441,7 @@ class RuntimeClosureIntegrationTest {
 
             // Switch to chapter 1 mid-playback & mid-translation
             coordinator.selectChapter(1)
-            awaitCondition { trackCh0.released && coordinator.readerState.value.activeChapterIndex == 1 }
+            awaitCondition(description = "Chapter 1 switch did not release the previous track") { trackCh0.released && coordinator.readerState.value.activeChapterIndex == 1 }
             chapter0Gate.complete(Unit)
             ch0TxGate.complete(Unit)
 
@@ -448,12 +450,12 @@ class RuntimeClosureIntegrationTest {
             // Keep chapter 1's first chunk blocked until PLAYING is observed. The fake
             // stream is otherwise short enough to move to IDLE between polling intervals.
             awaitCondition(description = "Chapter 2 TTS stream did not start") { chapter1Streaming.isCompleted }
-            awaitCondition {
+            awaitCondition(description = "Chapter 2 did not enter observable playback") {
                 playbackController.state.value.chapterIndex == 1 &&
                     playbackController.state.value.status == PlaybackStatus.PLAYING
             }
             chapter1Gate.complete(Unit)
-            awaitCondition { playbackController.state.value.status == PlaybackStatus.IDLE }
+            awaitCondition(description = "Chapter 2 playback did not finish after stream release") { playbackController.state.value.status == PlaybackStatus.IDLE }
 
             // Stale chapter 0 paragraph translation must NOT have been saved after chapter switch
             val ch0Paragraphs = db.bookDao().observeParagraphTranslations(imported.id, 0, "fr").first()
@@ -793,7 +795,8 @@ class RuntimeClosureIntegrationTest {
 
     private class StreamingFakeTtsEngine(
         spec: ModelSpec,
-        override val sampleRateHz: Int
+        override val sampleRateHz: Int,
+        private val streamGate: CompletableDeferred<Unit>? = null
     ) : TtsEngine {
         override val engineType: EngineType = spec.engineType
         override val modelId: String = spec.id
@@ -817,7 +820,11 @@ class RuntimeClosureIntegrationTest {
             } else {
                 emptyList()
             }
-            emit(TtsStreamChunk(FloatArray(512) { 0.15f }, sampleRateHz, timestamps, true))
+            emit(TtsStreamChunk(FloatArray(512) { 0.15f }, sampleRateHz, timestamps, streamGate == null))
+            streamGate?.await()
+            if (streamGate != null) {
+                emit(TtsStreamChunk(FloatArray(512) { 0.15f }, sampleRateHz, emptyList(), true))
+            }
         }
 
         override fun cancel() {}
