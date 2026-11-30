@@ -420,6 +420,13 @@ class RuntimeClosureIntegrationTest {
             coordinator.playFromSentence(ch0Sentence)
             coordinator.toggleInlineTranslations()
             chapter0Streaming.await()
+            // The fake engine may signal its first streamed chunk before the playback collector
+            // has opened the AudioTrack (the runtime stream can be buffered). Wait for the
+            // observable playback state and track factory together instead of racing first().
+            awaitCondition {
+                tracks.isNotEmpty() &&
+                    playbackController.state.value.status == PlaybackStatus.PLAYING
+            }
             val trackCh0 = tracks.first()
 
             // Switch to chapter 1 mid-playback & mid-translation
