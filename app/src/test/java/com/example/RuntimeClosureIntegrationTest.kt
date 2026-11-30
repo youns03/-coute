@@ -19,6 +19,8 @@ import com.example.contracts.TtsEngine
 import com.example.contracts.TtsEngineFactory
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
+import com.example.data.ChapterEntity
+import com.example.data.SentenceEntity
 import com.example.data.LibraryRepository
 import com.example.data.RoomPlaybackPersistenceGateway
 import com.example.data.RoomRecentActivityGateway
@@ -406,16 +408,44 @@ class RuntimeClosureIntegrationTest {
         val tempBook = File.createTempFile("ecoute_chapters_", ".txt", context.cacheDir).apply {
             writeText(
                 """
-                Chapitre 1
                 Chapitre un commence ici.
-
-                Chapitre 2
-                Chapitre deux arrive ensuite.
                 """.trimIndent()
             )
         }
         try {
             val imported = libraryRepo.importBookChecked(Uri.fromFile(tempBook)).getOrThrow().book
+            // Plain TXT import intentionally produces one section. Add a second Room chapter
+            // explicitly so this test exercises a real two-chapter book rather than selecting
+            // a chapter index that the importer never created.
+            val storedBook = db.bookDao().getBook(imported.id)!!
+            db.bookDao().insertBook(
+                storedBook.copy(
+                    totalChapters = 2,
+                    totalSentences = storedBook.totalSentences + 1
+                )
+            )
+            db.bookDao().insertChapters(
+                listOf(
+                    ChapterEntity(
+                        bookId = imported.id,
+                        chapterIndex = 1,
+                        title = "Chapitre 2",
+                        sentenceCount = 1
+                    )
+                )
+            )
+            db.bookDao().insertSentences(
+                listOf(
+                    SentenceEntity(
+                        bookId = imported.id,
+                        chapterIndex = 1,
+                        sentenceIndex = 0,
+                        paragraphIndex = 0,
+                        originalText = "Le chapitre deux arrive ensuite.",
+                        spokenText = "Le chapitre deux arrive ensuite."
+                    )
+                )
+            )
             val coordinator = ReadingSessionCoordinator(
                 scope = runtimeScope,
                 libraryContentGateway = libraryRepo,
