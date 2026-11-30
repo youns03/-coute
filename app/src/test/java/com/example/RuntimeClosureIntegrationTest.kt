@@ -427,7 +427,7 @@ class RuntimeClosureIntegrationTest {
             val ch0Sentence = coordinator.readerState.value.sentences.first()
             coordinator.playFromSentence(ch0Sentence)
             coordinator.toggleInlineTranslations()
-            chapter0Streaming.await()
+            awaitCondition(description = "Chapter 1 TTS stream did not start") { chapter0Streaming.isCompleted }
             // The fake engine may signal its first streamed chunk before the playback collector
             // has opened the AudioTrack (the runtime stream can be buffered). Wait for the
             // observable playback state and track factory together instead of racing first().
@@ -447,7 +447,7 @@ class RuntimeClosureIntegrationTest {
             coordinator.togglePlayCurrentChapter()
             // Keep chapter 1's first chunk blocked until PLAYING is observed. The fake
             // stream is otherwise short enough to move to IDLE between polling intervals.
-            chapter1Streaming.await()
+            awaitCondition(description = "Chapter 2 TTS stream did not start") { chapter1Streaming.isCompleted }
             awaitCondition {
                 playbackController.state.value.chapterIndex == 1 &&
                     playbackController.state.value.status == PlaybackStatus.PLAYING
@@ -864,12 +864,16 @@ class RuntimeClosureIntegrationTest {
         }
     }
 
-    private suspend fun awaitCondition(timeoutMs: Long = 8_000L, predicate: suspend () -> Boolean) {
+    private suspend fun awaitCondition(
+        timeoutMs: Long = 8_000L,
+        description: String = "Condition",
+        predicate: suspend () -> Boolean
+    ) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (predicate()) return
             delay(20L)
         }
-        assertTrue("Condition timed out after ${timeoutMs}ms", predicate())
+        assertTrue("$description timed out after ${timeoutMs}ms", predicate())
     }
 }
