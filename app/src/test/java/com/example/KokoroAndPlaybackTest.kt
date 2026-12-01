@@ -13,6 +13,7 @@ import com.example.data.ChapterEntity
 import com.example.data.RoomPlaybackPersistenceGateway
 import com.example.data.SettingsRepository
 import com.example.domain.AcceleratorMode
+import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.ModelSpec
 import com.example.domain.PlaybackStatus
 import com.example.domain.WordTimestampRange
@@ -70,6 +71,22 @@ class KokoroAndPlaybackTest {
     fun tearDown() {
         storageManager.deleteModelFiles(baseGpuSpec.id)
         db.close()
+    }
+
+    @Test
+    fun `educational speed policy exposes stable presets and clamps persisted values`() {
+        assertEquals(0.92f, KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED, 0.0001f)
+        assertTrue(KokoroSpeechPolicy.readerPresets.contains(KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED))
+        assertEquals(
+            KokoroSpeechPolicy.MIN_SPEED,
+            KokoroSpeechPolicy.clamp(0.1f),
+            0.0001f
+        )
+        assertEquals(
+            KokoroSpeechPolicy.MAX_SPEED,
+            KokoroSpeechPolicy.clamp(9.0f),
+            0.0001f
+        )
     }
 
     @Test

@@ -26,6 +26,7 @@ import com.example.domain.LocalTaskEntry
 import com.example.domain.LocalTaskPriority
 import com.example.domain.LocalTaskStatus
 import com.example.domain.LocalTaskType
+import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.ModelSpec
 import com.example.domain.PlaybackStatus
 import com.example.domain.PlaybackUiState
@@ -254,7 +255,7 @@ class AudioPlaybackController internal constructor(
     private var currentQueuePosition: Int = 0
 
     @Volatile
-    private var currentSpeed: Float = 1.0f
+    private var currentSpeed: Float = KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED
 
     @Volatile
     private var repeatSingle: Boolean = false
@@ -440,7 +441,7 @@ class AudioPlaybackController internal constructor(
             try {
                 val settings = settingsGateway.settingsFlow.first()
                 if (!isSessionValid(sessionId)) return@launch
-                currentSpeed = settings.playbackSpeed
+                currentSpeed = KokoroSpeechPolicy.clamp(settings.playbackSpeed)
 
                 val modelResolution = ttsRuntimeGateway.resolveModelForLanguage(
                     preferredModelId = settings.activeModelId,

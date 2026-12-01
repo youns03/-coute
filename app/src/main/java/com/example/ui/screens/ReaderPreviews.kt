@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.example.domain.Book
 import com.example.domain.Chapter
 import com.example.domain.DirectionPackState
+import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.PlaybackStatus
 import com.example.domain.PlaybackUiState
 import com.example.domain.ReaderUiState
@@ -150,7 +151,7 @@ private fun ReaderPreviewHost(
                             nightMode = darkTheme,
                             readerFontSizeSp = fontSizeSp,
                             readerLineHeightMultiplier = 1.55f,
-                            playbackSpeed = 1.0f
+                            playbackSpeed = KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED
                         ),
                         playbackState = playback,
                         translationManagerState = ReaderPreviewFixtures.readyTranslationState,

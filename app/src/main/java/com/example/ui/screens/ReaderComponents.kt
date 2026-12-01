@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.Chapter
+import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.PlaybackStatus
 import com.example.domain.PlaybackUiState
 import com.example.domain.ScriptDirectionDetector
@@ -597,7 +598,7 @@ internal fun ReaderAudioBar(
     onOpenFullPlayer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+    val speeds = KokoroSpeechPolicy.readerPresets
     val isBuffering = isPlayingThisChapter && playbackState.status == PlaybackStatus.BUFFERING
     val isPlaying = isPlayingThisChapter && playbackState.status == PlaybackStatus.PLAYING
     val isPaused = isPlayingThisChapter && playbackState.status == PlaybackStatus.PAUSED

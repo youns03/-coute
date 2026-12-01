@@ -150,7 +150,7 @@ data class PlaybackUiState(
     val currentSentenceText: String = "",
     val activeWordStartChar: Int = -1,
     val activeWordEndChar: Int = -1,
-    val playbackSpeed: Float = 1.0f,
+    val playbackSpeed: Float = KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED,
     val repeatCurrentSentence: Boolean = false,
     val bufferedAheadCount: Int = 0,
     val activeModelName: String = "",

@@ -87,6 +87,7 @@ import com.example.domain.BenchmarkLabUiState
 import com.example.domain.BenchmarkReport
 import com.example.domain.Book
 import com.example.domain.EngineRuntimeState
+import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.ModelInstallStatus
 import com.example.domain.ModelRole
 import com.example.domain.ModelUiEntry
@@ -482,7 +483,7 @@ private fun PlayerTabContent(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f).forEach { speed ->
+                            KokoroSpeechPolicy.readerPresets.forEach { speed ->
                                 FilterChip(
                                     selected = settings.playbackSpeed == speed,
                                     onClick = { onSetSpeed(speed) },
@@ -709,7 +710,7 @@ private fun AudioLabTabContent(
     var selectedModelId by remember(installedModels) {
         mutableStateOf(installedModels.firstOrNull()?.spec?.id ?: "")
     }
-    var testSpeed by remember { mutableFloatStateOf(1.0f) }
+    var testSpeed by remember { mutableFloatStateOf(KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED) }
     var confirmClearReports by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -757,7 +758,7 @@ private fun AudioLabTabContent(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0.75f, 1.0f, 1.5f).forEach { sp ->
+                            KokoroSpeechPolicy.readerPresets.forEach { sp ->
                                 FilterChip(
                                     selected = testSpeed == sp,
                                     onClick = { testSpeed = sp },
