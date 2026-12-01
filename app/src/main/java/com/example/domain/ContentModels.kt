@@ -145,7 +145,7 @@ data class UserSettings(
     val activeVoiceId: String = "",
     val activeAsrModelId: String = "sherpa-asr-nemo-fast-conformer-fr-en",
     val acceleratorMode: AcceleratorMode = AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK,
-    val playbackSpeed: Float = 1.0f,
+    val playbackSpeed: Float = KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED,
     val speedControlMode: SpeedControlMode = SpeedControlMode.AUDIO_TRACK_TIME_STRETCH,
     val readerFontSizeSp: Float = 20f,
     val readerLineHeightMultiplier: Float = 1.65f,

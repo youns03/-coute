@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.contracts.SettingsGateway
 import com.example.domain.AcceleratorMode
+import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.SpeedControlMode
 import com.example.domain.UserSettings
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +46,9 @@ class SettingsRepository(private val context: Context) : SettingsGateway {
             activeAsrModelId = prefs[Keys.ACTIVE_ASR_MODEL_ID] ?: "sherpa-asr-nemo-fast-conformer-fr-en",
             acceleratorMode = AcceleratorMode.entries.firstOrNull { it.name == accelName }
                 ?: AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK,
-            playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
+            playbackSpeed = KokoroSpeechPolicy.clamp(
+                prefs[Keys.PLAYBACK_SPEED] ?: KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED
+            ),
             speedControlMode = SpeedControlMode.entries.firstOrNull { it.name == speedModeName }
                 ?: SpeedControlMode.AUDIO_TRACK_TIME_STRETCH,
             readerFontSizeSp = prefs[Keys.READER_FONT_SIZE] ?: 20f,
@@ -76,7 +79,7 @@ class SettingsRepository(private val context: Context) : SettingsGateway {
     }
 
     override suspend fun setPlaybackSpeed(speed: Float) {
-        context.settingsDataStore.edit { it[Keys.PLAYBACK_SPEED] = speed }
+        context.settingsDataStore.edit { it[Keys.PLAYBACK_SPEED] = KokoroSpeechPolicy.clamp(speed) }
     }
 
     override suspend fun setSpeedControlMode(mode: SpeedControlMode) {
