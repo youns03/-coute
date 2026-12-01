@@ -93,9 +93,12 @@ class KokoroAndPlaybackTest {
     fun `kokoro falls back to CPU on runtime synthesis throw and speed change throws on GPU`() = runTest {
         val createdDelegates = mutableListOf<Pair<Delegate, Float>>()
         val createdLocales = mutableListOf<String>()
-        val factory = KokoroSessionFactory { _, _, delegate, _, locale, speakingRate ->
+        val createdVoices = mutableListOf<String>()
+        var closedSessions = 0
+        val factory = KokoroSessionFactory { _, _, delegate, voiceId, locale, speakingRate ->
             createdDelegates.add(delegate to speakingRate)
             createdLocales.add(locale)
+            createdVoices.add(voiceId)
             if (delegate == Delegate.GPU && speakingRate > 1.1f) {
                 throw IllegalStateException("OpenCL shader failure at high speed")
             }
@@ -153,7 +156,9 @@ class KokoroAndPlaybackTest {
                 }
 
                 override fun cancel() {}
-                override fun close() {}
+                override fun close() {
+                    closedSessions++
+                }
             }
         }
 
@@ -178,7 +183,12 @@ class KokoroAndPlaybackTest {
         val streamChunks = engineRuntimeFallback.synthesizeStream("Hello world.", "af_heart", 1.0f, "en-US").toList()
         assertEquals(2, streamChunks.size)
         assertTrue(createdLocales.contains("en-US"))
+        val createdSessionsAfterConfiguration = createdDelegates.size
+        assertTrue(engineRuntimeFallback.synthesize("Hello again.", "af_heart", 1.0f, "en-US").isSuccess)
+        assertEquals(createdSessionsAfterConfiguration, createdDelegates.size)
+        assertEquals("af_heart", createdVoices.last())
         engineRuntimeFallback.release()
+        assertTrue(closedSessions > 0)
 
         // A GPU failure after audio has already reached the consumer must fail closed.
         // Restarting the full sentence on CPU would duplicate the emitted prefix and
