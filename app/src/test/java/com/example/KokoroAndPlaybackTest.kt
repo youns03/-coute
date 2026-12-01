@@ -120,6 +120,17 @@ class KokoroAndPlaybackTest {
                     voiceId: String,
                     locale: String
                 ): Flow<KokoroSynthesisOutput> = flow {
+                    if (delegate == Delegate.GPU && spokenText.contains("partial")) {
+                        emit(
+                            KokoroSynthesisOutput(
+                                samples = FloatArray(256) { 0.1f },
+                                sampleRateHz = 24000,
+                                wordTimestamps = listOf(WordTimestampRange("partial", 0, 7, 0f, 0.1f)),
+                                isFinal = false
+                            )
+                        )
+                        throw RuntimeException("GPU streaming failed after first chunk")
+                    }
                     if (delegate == Delegate.GPU) {
                         throw RuntimeException("GPU streaming runtime error")
                     }
@@ -168,6 +179,19 @@ class KokoroAndPlaybackTest {
         assertEquals(2, streamChunks.size)
         assertTrue(createdLocales.contains("en-US"))
         engineRuntimeFallback.release()
+
+        // A GPU failure after audio has already reached the consumer must fail closed.
+        // Restarting the full sentence on CPU would duplicate the emitted prefix and
+        // invalidate word timestamps.
+        val partialStreamEngine = KokoroLiteRtTtsEngine(context, storageManager, ModelCatalog, factory)
+        partialStreamEngine.initialize(baseGpuSpec, installedGpuDir, AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK).getOrThrow()
+        val partialError = runCatching {
+            partialStreamEngine.synthesizeStream("partial stream", "af_heart", 1.0f, "en-US").toList()
+        }.exceptionOrNull()
+        assertTrue(partialError is IllegalStateException)
+        assertTrue(partialError?.message?.contains("توقف بث Kokoro") == true)
+        assertFalse(partialStreamEngine.isLoaded)
+        partialStreamEngine.release()
 
         // Case 2: GPU init succeeds at 1.0f, then speed change to 1.5f fails on GPU -> falls back to CPU at 1.5f
         createdDelegates.clear()

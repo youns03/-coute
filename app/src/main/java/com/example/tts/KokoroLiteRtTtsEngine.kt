@@ -483,6 +483,24 @@ class KokoroLiteRtTtsEngine internal constructor(
                         )
                     }
                 )
+            } else if (
+                emittedAnyAudio &&
+                activeDelegate == Delegate.GPU &&
+                activeAcceleratorMode == AcceleratorMode.AUTO_GPU_WITH_CPU_FALLBACK
+            ) {
+                // Once audio has reached the consumer, restarting the complete text on CPU
+                // would duplicate the already-heard prefix and invalidate word timestamps.
+                // Fail closed instead: discard the broken native session and require the
+                // playback layer to stop this sentence rather than producing misleading audio.
+                runCatching { session?.cancel() }
+                runCatching { session?.close() }
+                session = null
+                activeAccelerator = "ERROR (GPU stream interrupted)"
+                fallbackReason = "Runtime GPU streaming error after audio output: ${t.message ?: t::class.java.simpleName}"
+                throw IllegalStateException(
+                    "توقف بث Kokoro بعد إخراج جزء من الصوت بسبب عطل GPU؛ أوقفنا الجملة لتجنب تكرارها أو فقدان مزامنة الكلمات.",
+                    t
+                )
             } else {
                 throw t
             }
