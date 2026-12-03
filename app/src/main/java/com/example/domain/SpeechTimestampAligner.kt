@@ -62,26 +62,72 @@ object SpeechTimestampAligner {
         Token(match.range.first, match.range.last + 1, normalize(match.value))
     }.toList()
 
+    private val spokenToAbbrevEquivalents: Map<String, Set<String>> = mapOf(
+        "doctor" to setOf("dr"),
+        "docteur" to setOf("dr"),
+        "mister" to setOf("mr"),
+        "missus" to setOf("mrs"),
+        "miss" to setOf("ms"),
+        "professor" to setOf("prof"),
+        "professeur" to setOf("prof"),
+        "monsieur" to setOf("m"),
+        "madame" to setOf("mme"),
+        "mesdames" to setOf("mmes"),
+        "mademoiselle" to setOf("mlle"),
+        "messieurs" to setOf("mm"),
+        "monseigneur" to setOf("mgr"),
+        "saint" to setOf("st"),
+        "sainte" to setOf("ste"),
+        "avenue" to setOf("ave"),
+        "road" to setOf("rd"),
+        "boulevard" to setOf("blvd"),
+        "figure" to setOf("fig"),
+        "volume" to setOf("vol"),
+        "chapter" to setOf("ch", "chap"),
+        "chapitre" to setOf("ch", "chap"),
+        "article" to setOf("art"),
+        "versus" to setOf("vs"),
+        "number" to setOf("no", "n"),
+        "numero" to setOf("no", "n")
+    )
+
+    private fun tokensMatch(originalKey: String, spokenKey: String): Boolean {
+        if (originalKey == spokenKey) return true
+        return spokenToAbbrevEquivalents[spokenKey]?.contains(originalKey) == true
+    }
+
     private fun buildTokenAlignment(
         original: List<Token>,
         spoken: List<Token>
     ): IntArray {
         val result = IntArray(spoken.size)
         var originalCursor = 0
+        var lastAnchoredOrig = -1
+        var lastAnchoredSpoken = -1
         var foundExactMatch = false
 
         spoken.forEachIndexed { spokenIndex, spokenToken ->
-            val exact = (originalCursor until original.size)
-                .take(8)
-                .firstOrNull { original[it].key == spokenToken.key }
-            if (exact != null) {
-                result[spokenIndex] = exact
-                originalCursor = (exact + 1).coerceAtMost(original.lastIndex)
+            val matchedOrig = (originalCursor until original.size)
+                .take(10)
+                .firstOrNull { tokensMatch(original[it].key, spokenToken.key) }
+            if (matchedOrig != null) {
+                if (spokenIndex > lastAnchoredSpoken + 1) {
+                    val gapOrigStart = (lastAnchoredOrig + 1).coerceIn(0, original.lastIndex)
+                    val gapOrigEnd = (matchedOrig - 1).coerceIn(gapOrigStart, original.lastIndex)
+                    val gapSpokenLen = spokenIndex - lastAnchoredSpoken - 1
+                    val gapOrigSpan = (gapOrigEnd - gapOrigStart + 1).coerceAtLeast(1)
+                    for (offset in 0 until gapSpokenLen) {
+                        val sIdx = lastAnchoredSpoken + 1 + offset
+                        val mappedOrig = gapOrigStart + ((offset * gapOrigSpan) / gapSpokenLen)
+                        result[sIdx] = mappedOrig.coerceIn(0, original.lastIndex)
+                    }
+                }
+                result[spokenIndex] = matchedOrig
+                lastAnchoredOrig = matchedOrig
+                lastAnchoredSpoken = spokenIndex
+                originalCursor = (matchedOrig + 1).coerceAtMost(original.lastIndex)
                 foundExactMatch = true
             } else {
-                // Expansion/folding ("2026" -> "two thousand twenty-six") belongs
-                // to the current source token. Do not advance until a later exact
-                // token gives us a reliable synchronization point.
                 result[spokenIndex] = originalCursor.coerceIn(0, original.lastIndex)
             }
         }
