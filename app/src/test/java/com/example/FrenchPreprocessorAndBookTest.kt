@@ -41,6 +41,30 @@ class FrenchPreprocessorAndBookTest {
     }
 
     @Test
+    fun `french speech preparation expands clear clock and unit notation only`() {
+        val original = "Rendez-vous à 8h30, parcourez 12 km et pesez 3,5 kg."
+        val spoken = FrenchTextPreprocessor.prepareForSpeech(original)
+
+        assertTrue(spoken.contains("huit heure trente"))
+        assertTrue(spoken.contains("douze kilomètres"))
+        assertTrue(spoken.contains("trois virgule cinq kilogrammes"))
+        assertTrue(original.contains("8h30"))
+        assertTrue(original.contains("12 km"))
+    }
+
+    @Test
+    fun `english speech preparation expands unambiguous date time and units`() {
+        val original = "The class starts at 9:05 AM on 12/03/2026 and runs for 5 km."
+        val spoken = SpeechTextProcessor.prepareForSpeech(original, "en")
+
+        assertTrue(spoken.contains("nine oh five a m"))
+        assertTrue(spoken.contains("December three, two thousand twenty-six"))
+        assertTrue(spoken.contains("five kilometers"))
+        assertTrue(original.contains("9:05 AM"))
+        assertTrue(original.contains("12/03/2026"))
+    }
+
+    @Test
     fun `sentence splitter does not break on abbreviations or decimals`() {
         val text = "M. Bernard achète 3,75 kg de pommes. Pourquoi êtes-vous ici ? Aujourd'hui, il fait beau."
         val sentences = FrenchTextPreprocessor.splitAndPreprocess(text)

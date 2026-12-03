@@ -67,6 +67,11 @@ object SpeechTextProcessor {
 
 object EnglishTextPreprocessor {
 
+    private val englishMonths = arrayOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+
     private val nonBreakingAbbreviations = setOf(
         "mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "jr.", "sr.",
         "etc.", "e.g.", "i.e.", "vs.", "fig.", "p.", "pp.", "vol.", "ch.",
@@ -175,6 +180,51 @@ object EnglishTextPreprocessor {
 
         for ((pattern, replacement) in abbreviationExpansions) {
             text = pattern.replace(text, replacement)
+        }
+
+        // Unambiguous numeric dates in the common US form. Invalid dates stay untouched.
+        text = Regex("""\b(\d{1,2})/(\d{1,2})/(\d{4})\b""").replace(text) { m ->
+            val month = m.groupValues[1].toIntOrNull() ?: 0
+            val day = m.groupValues[2].toIntOrNull() ?: 0
+            val year = m.groupValues[3].toLongOrNull() ?: 0L
+            if (month in 1..12 && day in 1..31) {
+                "${englishMonths[month - 1]} ${numberToEnglish(day.toLong())}, ${numberToEnglish(year)}"
+            } else {
+                m.value
+            }
+        }
+
+        // Clock times are expanded before the generic number pass so the colon is
+        // not mistaken for an independent pause. Unknown forms remain unchanged.
+        text = Regex("""\b(\d{1,2}):([0-5]\d)\s*(a\.?m\.?|p\.?m\.?)?\b""", RegexOption.IGNORE_CASE).replace(text) { m ->
+            val hour = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+            val minute = m.groupValues[2]
+            if (hour !in 0..23) return@replace m.value
+            val suffix = m.groupValues[3]
+                .replace(".", "")
+                .lowercase()
+                .let { if (it.isBlank()) "" else " ${it[0]} m" }
+            val minuteWords = if (minute == "00") "o'clock" else if (minute.startsWith('0')) {
+                "oh ${numberToEnglish(minute.drop(1).toLong())}"
+            } else {
+                numberToEnglish(minute.toLong())
+            }
+            "${numberToEnglish(hour.toLong())} $minuteWords$suffix"
+        }
+
+        // Only expand a small, explicit set of common educational units.
+        text = Regex("""\b(\d+(?:\.\d+)?)\s*(km|kg|cm|mm|mph|°c)\b""", RegexOption.IGNORE_CASE).replace(text) { m ->
+            val value = m.groupValues[1]
+            val unit = when (m.groupValues[2].lowercase()) {
+                "km" -> "kilometers"
+                "kg" -> "kilograms"
+                "cm" -> "centimeters"
+                "mm" -> "millimeters"
+                "mph" -> "miles per hour"
+                "°c" -> "degrees Celsius"
+                else -> return@replace m.value
+            }
+            "${formatDecimalOrInt(value.substringBefore('.'), value.substringAfter('.', ""))} $unit"
         }
 
         // Currency prefix: $12.50, €1,250, £40

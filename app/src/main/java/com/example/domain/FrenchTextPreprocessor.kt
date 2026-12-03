@@ -224,6 +224,37 @@ object FrenchTextPreprocessor {
             } else m.value
         }
 
+        // French clock notation: 8h30 / 8 h 30. Invalid hours stay untouched.
+        text = Regex("""\b(\d{1,2})\s*h\s*([0-5]\d)?\b""", RegexOption.IGNORE_CASE).replace(text) { m ->
+            val hour = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+            if (hour !in 0..23) return@replace m.value
+            val minute = m.groupValues[2]
+            val minuteWords = when {
+                minute.isBlank() || minute == "00" -> ""
+                minute.startsWith('0') -> " zéro ${numberToFrench(minute.drop(1).toLong())}"
+                else -> " ${numberToFrench(minute.toLong())}"
+            }
+            "${numberToFrench(hour.toLong())} heure$minuteWords"
+        }
+
+        // Common educational units only; unknown abbreviations are preserved.
+        text = Regex("""\b(\d+(?:,\d+)?)\s*(km/h|km|kg|cm|mm|°c)\b""", RegexOption.IGNORE_CASE).replace(text) { m ->
+            val value = m.groupValues[1]
+            val unit = when (m.groupValues[2].lowercase()) {
+                "km" -> "kilomètres"
+                "kg" -> "kilogrammes"
+                "cm" -> "centimètres"
+                "mm" -> "millimètres"
+                "km/h" -> "kilomètres par heure"
+                "°c" -> "degrés Celsius"
+                else -> return@replace m.value
+            }
+            val normalizedValue = value.replace(',', '.')
+            val intPart = normalizedValue.substringBefore('.')
+            val decimalPart = normalizedValue.substringAfter('.', "")
+            "${formatDecimalOrInt(intPart, decimalPart)} $unit"
+        }
+
         // Currencies with space-separated thousands e.g. "1 250 €", "3,75 €", "12$"
         text = Regex("""(\d{1,3}(?: \d{3})+|\d+)(?:,(\d+))?\s*([€$£])""").replace(text) { m ->
             val intStr = m.groupValues[1].replace(" ", "")
