@@ -114,3 +114,13 @@ RTF أو جودة نطق سمعية من نتائج Robolectric/Fake sessions.
 [2]: https://developers.google.com/edge/mediapipe/solutions/audio/text_to_speech "Google MediaPipe Text-to-Speech"
 [3]: https://github.com/google-ai-edge/LiteRT-LM/blob/main/omni/docs/Kokoro-82M.README.md "LiteRT-LM Kokoro-82M README"
 [4]: https://developers.google.com/edge/api/mediapipe/java/com/google/mediapipe/tasks/audio/texttospeech/package-summary "MediaPipe Java Text-to-Speech API"
+
+## معاينات الصوت في شاشة النماذج
+
+أصبحت بطاقات نماذج TTS المثبّتة تعرض زر معاينة لكل صوت ولغة يعلنها النموذج. عند الضغط،
+يُمرَّر الطلب إلى `ModelsAndSettingsViewModel` ثم إلى `TtsRuntimeGateway` وKokoro LiteRT
+أو Piper/Sherpa-ONNX الفعلي بحسب النموذج، وتُكتب النتيجة كملف WAV مؤقت/محفوظ في مسار
+العينات وتُشغّل عبر `AudioSamplePlayerGateway`. لذلك فالعينة ليست Fake ولا ملفاً مضمّناً
+داخل APK، ولا تعمل إلا بعد تثبيت النموذج والتحقق منه. لا تثبت المعاينة وحدها جودة الصوت
+على كل جهاز أو بديلاً عن اختبار سمعي ميداني؛ فهي توفر للمستخدم تجربة مباشرة للصوت المثبّت
+على جهازه.

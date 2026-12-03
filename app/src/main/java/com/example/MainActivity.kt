@@ -859,6 +859,7 @@ fun EcouteAppRoot(isExpandedNav: Boolean) {
                                     onPause = modelsVm::pauseDownload,
                                     onCancel = modelsVm::cancelDownload,
                                     onActivate = modelsVm::activateModel,
+                                    onPreviewVoice = modelsVm::previewVoice,
                                     onDelete = modelsVm::deleteModel,
                                     onDownloadTranslationPack = modelsVm::downloadTranslationPack,
                                     onDeleteTranslationPack = modelsVm::deleteTranslationPack,

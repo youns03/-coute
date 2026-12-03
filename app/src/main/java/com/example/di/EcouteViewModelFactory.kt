@@ -59,6 +59,8 @@ class EcouteViewModelFactory(
                 playbackController = container.playbackController,
                 memoryGovernor = container.memoryGovernor,
                 modelCatalog = container.modelCatalog,
+                audioSamplePlayer = container.audioSamplePlayer,
+                storageManager = container.storageManager,
                 hardwareInfo = container.hardwareInfo,
                 evaluateModelCompatibility = evaluateModelCompatibility
             ) as T

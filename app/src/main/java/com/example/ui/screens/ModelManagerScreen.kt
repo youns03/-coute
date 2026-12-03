@@ -103,6 +103,7 @@ fun ModelManagerScreen(
     onPause: (String) -> Unit,
     onCancel: (String) -> Unit,
     onActivate: (ModelUiEntry) -> Unit,
+    onPreviewVoice: (ModelUiEntry, String, String) -> Unit,
     onDelete: (String) -> Unit,
     onDownloadTranslationPack: (TranslationDirection) -> Unit,
     onDeleteTranslationPack: (TranslationDirection) -> Unit,
@@ -213,6 +214,7 @@ fun ModelManagerScreen(
                             onPause = { onPause(entry.spec.id) },
                             onCancel = { onCancel(entry.spec.id) },
                             onActivate = { onActivate(entry) },
+                            onPreviewVoice = { voiceId, languageCode -> onPreviewVoice(entry, voiceId, languageCode) },
                             onDelete = { pendingDeleteModel = entry }
                         )
                     }
@@ -233,6 +235,7 @@ fun ModelManagerScreen(
                             onPause = { onPause(entry.spec.id) },
                             onCancel = { onCancel(entry.spec.id) },
                             onActivate = { onActivate(entry) },
+                            onPreviewVoice = { _, _ -> },
                             onDelete = { pendingDeleteModel = entry }
                         )
                     }
@@ -513,6 +516,7 @@ private fun ModelCatalogCard(
     onPause: () -> Unit,
     onCancel: () -> Unit,
     onActivate: () -> Unit,
+    onPreviewVoice: (String, String) -> Unit,
     onDelete: () -> Unit
 ) {
     val spec = entry.spec
@@ -558,6 +562,37 @@ private fun ModelCatalogCard(
             }
 
             Text(spec.voiceDescriptionAr, style = MaterialTheme.typography.bodySmall)
+
+            if (entry.status == ModelInstallStatus.INSTALLED && spec.role == ModelRole.TTS) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "استمع إلى عينة حقيقية من الصوت",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        spec.voicesByLanguage.forEach { (languageCode, voices) ->
+                            voices.forEach { voiceId ->
+                                val synthesisVoiceId = if (spec.singleSpeakerOnly) spec.voiceId else voiceId
+                                OutlinedButton(
+                                    onClick = { onPreviewVoice(synthesisVoiceId, languageCode) },
+                                    enabled = compat.isSupported,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("preview_voice_${spec.id}_${voiceId}")
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("$languageCode • $voiceId")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             if (!compat.isSupported || compat.status == ModelCompatibilityStatus.WARNING_LOW_RAM) {
                 Surface(

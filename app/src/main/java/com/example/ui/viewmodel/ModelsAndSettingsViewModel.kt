@@ -2,8 +2,10 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.contracts.AudioSamplePlayerGateway
 import com.example.contracts.AudioTranscriptionGateway
 import com.example.contracts.MemoryGovernorGateway
+import com.example.contracts.ModelStorageGateway
 import com.example.contracts.ModelCatalogProvider
 import com.example.contracts.ModelRepositoryGateway
 import com.example.contracts.PlaybackGateway
@@ -19,19 +21,48 @@ import com.example.domain.ModelInstallStatus
 import com.example.domain.ModelRole
 import com.example.domain.ModelSpec
 import com.example.domain.ModelUiEntry
+import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.PlaybackStatus
+import com.example.domain.SpeechTextProcessor
 import com.example.domain.SpeedControlMode
 import com.example.domain.StorageBreakdown
 import com.example.domain.TranslationDirection
 import com.example.domain.TranslationManagerUiState
 import com.example.domain.UserSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+
+private fun previewCacheKey(modelId: String, languageCode: String, voiceId: String, speed: Float, spokenText: String): String {
+    val payload = "$modelId|$languageCode|$voiceId|$speed|$spokenText"
+    return MessageDigest.getInstance("SHA-256").digest(payload.toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
+private fun writePreviewWav(outFile: File, samples: FloatArray, sampleRateHz: Int) {
+    val pcm16 = ShortArray(samples.size) { i -> (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+    val dataBytes = pcm16.size * 2
+    val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        .put("RIFF".toByteArray(Charsets.US_ASCII)).putInt(36 + dataBytes)
+        .put("WAVEfmt ".toByteArray(Charsets.US_ASCII)).putInt(16).putShort(1).putShort(1)
+        .putInt(sampleRateHz).putInt(sampleRateHz * 2).putShort(2).putShort(16)
+        .put("data".toByteArray(Charsets.US_ASCII)).putInt(dataBytes)
+    val pcmBuffer = ByteBuffer.allocate(dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+    pcm16.forEach(pcmBuffer::putShort)
+    FileOutputStream(outFile).use { it.write(header.array()); it.write(pcmBuffer.array()) }
+}
 
 class ModelsAndSettingsViewModel(
     private val modelRepo: ModelRepositoryGateway,
@@ -42,6 +73,8 @@ class ModelsAndSettingsViewModel(
     private val playbackController: PlaybackGateway,
     private val memoryGovernor: MemoryGovernorGateway,
     private val modelCatalog: ModelCatalogProvider,
+    private val audioSamplePlayer: AudioSamplePlayerGateway? = null,
+    private val storageManager: ModelStorageGateway? = null,
     val hardwareInfo: DeviceHardwareInfo,
     private val evaluateModelCompatibility: (ModelSpec) -> ModelCompatibilityReport
 ) : ViewModel() {
@@ -65,6 +98,8 @@ class ModelsAndSettingsViewModel(
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    private var previewJob: Job? = null
 
     fun refreshStorageAndTranslation() {
         _storageBreakdown.value = modelRepo.getStorageBreakdown()
@@ -159,6 +194,59 @@ class ModelsAndSettingsViewModel(
         }
     }
 
+    fun previewVoice(entry: ModelUiEntry, voiceId: String, languageCode: String) {
+        if (entry.spec.role != ModelRole.TTS || entry.status != ModelInstallStatus.INSTALLED) {
+            _actionMessage.value = "ثبّت النموذج وتحقق منه أولاً لتجربة صوته."
+            return
+        }
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            playbackController.stop()
+            _actionMessage.value = "جاري توليد عينة حقيقية من ${entry.spec.displayName}..."
+            try {
+                val originalText = if (languageCode.equals("en", ignoreCase = true)) {
+                    "This is a short voice sample for learning clear and natural pronunciation."
+                } else {
+                    "Bonjour, ceci est un court échantillon vocal pour apprendre une prononciation claire et naturelle."
+                }
+                val spokenText = SpeechTextProcessor.prepareForSpeech(originalText, languageCode)
+                val result = ttsEngineManager.synthesizeSentence(
+                    modelId = entry.spec.id,
+                    acceleratorMode = settings.value.acceleratorMode,
+                    spokenText = spokenText,
+                    voiceId = voiceId,
+                    speed = KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED,
+                    languageCode = languageCode
+                ).getOrThrow()
+                val cacheKey = previewCacheKey(
+                    modelId = entry.spec.id,
+                    languageCode = languageCode,
+                    voiceId = voiceId,
+                    speed = KokoroSpeechPolicy.EDUCATIONAL_DEFAULT_SPEED,
+                    spokenText = spokenText
+                )
+                val sampleRoot = storageManager?.savedSamplesRoot
+                    ?: error("مسار عينات الصوت غير متاح")
+                val sampleFile = File(sampleRoot, "model_preview_$cacheKey.wav")
+                withContext(Dispatchers.IO) {
+                    writePreviewWav(sampleFile, result.samples, result.sampleRateHz)
+                }
+                ttsEngineManager.releaseActiveEngine()
+                audioSamplePlayer?.playWavFile(sampleFile.absolutePath)
+                    ?: error("مشغل عينات الصوت غير متاح")
+                _actionMessage.value = "تم تشغيل العينة الحقيقية: ${entry.spec.displayName} • $voiceId"
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _actionMessage.value = "تعذر توليد عينة الصوت: ${t.message ?: "خطأ غير معروف"}"
+            } finally {
+                if (previewJob?.isActive != true) {
+                    previewJob = null
+                }
+            }
+        }
+    }
+
     fun setAcceleratorMode(mode: AcceleratorMode) {
         viewModelScope.launch {
             val loadedId = ttsEngineManager.runtimeState.value.loadedModelId
@@ -214,5 +302,10 @@ class ModelsAndSettingsViewModel(
 
     fun dismissMessage() {
         _actionMessage.value = null
+    }
+
+    override fun onCleared() {
+        previewJob?.cancel()
+        super.onCleared()
     }
 }
