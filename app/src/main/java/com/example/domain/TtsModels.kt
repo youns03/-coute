@@ -82,8 +82,11 @@ data class ModelSpec(
     fun supportsLanguage(langCode: String): Boolean =
         supportedLanguageCodes.any { it.equals(langCode.trim(), ignoreCase = true) }
 
-    fun localeFor(langCode: String): String {
+    fun localeFor(langCode: String, voiceId: String? = null): String {
         val norm = langCode.lowercase()
+        if (norm == "en" && voiceId.orEmpty().lowercase().let { it.startsWith("bf_") || it.startsWith("bm_") }) {
+            return "en-GB"
+        }
         return localesByLanguage[norm] ?: if (norm == "en") "en-US" else "fr-FR"
     }
 

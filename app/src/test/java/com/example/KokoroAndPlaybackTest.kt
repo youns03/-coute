@@ -90,6 +90,13 @@ class KokoroAndPlaybackTest {
     }
 
     @Test
+    fun `kokoro resolves British voice locale without changing American defaults`() {
+        assertEquals("en-GB", baseGpuSpec.localeFor("en", "bf_emma"))
+        assertEquals("en-US", baseGpuSpec.localeFor("en", "af_heart"))
+        assertEquals("fr-FR", baseGpuSpec.localeFor("fr", "ff_siwis"))
+    }
+
+    @Test
     fun `kokoro falls back to CPU on runtime synthesis throw and speed change throws on GPU`() = runTest {
         val createdDelegates = mutableListOf<Pair<Delegate, Float>>()
         val createdLocales = mutableListOf<String>()

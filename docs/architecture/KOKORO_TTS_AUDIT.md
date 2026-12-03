@@ -2,8 +2,7 @@
 
 ## النطاق والحالة التي تم تدقيقها
 
-تم التدقيق على فرع `feature/kokoro-educational-voice` المبني من `origin/main` عند
-`717d55c` (الإصدار `v1.0.5`). هذا التقرير يصف ما هو موجود فعلياً في المستودع، وليس
+تم التدقيق على فرع `main` في المستودع الحالي. هذا التقرير يصف ما هو موجود فعلياً في المستودع، وليس
 إمكانات Kokoro العامة أو خيارات غير مثبتة في نسخة التطبيق.
 
 ## النموذج والتشغيل
@@ -26,7 +25,8 @@
 
 - الفرنسية: `ff_siwis`.
 - الإنجليزية: `af_heart` و`af_bella` و`bf_emma` في الحزمة متعددة اللغات.
-- اللغة والمنطقة الافتراضية: `fr-FR`، وتتحول الإنجليزية إلى `en-US` عند اختيارها.
+- اللغة والمنطقة الافتراضية: `fr-FR`؛ الأصوات الأمريكية الإنجليزية تستخدم `en-US`،
+  بينما `bf_emma` البريطاني يمرر `en-GB` تلقائياً.
 - لا يعلن التطبيق دعماً للغات أخرى ضمن Kokoro. Piper/Sherpa يبقى مساراً منفصلاً.
 
 ## معالجة النص الحالية
@@ -80,3 +80,37 @@
 - تحقق GitHub Actions للـPR الخاص بالإصلاح نجح. أما القياس على نموذج حقيقي وجهاز
   Android، ومقارنة جودة الصوت بين `AUDIO_TRACK_TIME_STRETCH` و`MODEL_SYNTHESIS_RATE`،
   فما زالا يتطلبان جهازاً وأوزاناً مثبتة ولا تُستنتج من Fake sessions.
+
+## نتائج مراجعة التوثيق الرسمي
+
+راجعت التوثيق الرسمي لحزمة Kokoro LiteRT وتوثيق Google MediaPipe وLiteRT-LM قبل
+تغيير الكتالوج. صفحة النموذج الرسمية تذكر أن الحزمة upstream تحتوي 54 صوتاً عبر
+9 لغات ولهجات، لكن هذا لا يعني أن التطبيق يعلنها كلها؛ الكتالوج الحالي يثبت فقط
+الأصوات الفرنسية والإنجليزية التي يمررها التطبيق فعلياً. لذلك لم تُضف أصواتاً أو
+لغات جديدة بلا عقد تشغيل واختبار وترخيص مناسب. [1]
+
+يوثق Google أن خرج Kokoro هو صوت mono بمعدل 24 kHz وبعينات `float32` مطبعة، وأن
+`synthesizeStream` يقسم التوليد عند حدود الجمل أو المقاطع ويقدم word timestamps.
+كما يوثق أن `speakingRate` الطبيعي هو `1.0` ونطاقه الرسمي `(0,4]`. هذه القيم
+تتوافق مع عقد `TtsStreamChunk` الحالي، لكنها لا تثبت جودة زمنية على جهاز بعينه. [2]
+
+يوضح توثيق LiteRT-LM أن اختيار الصوت واللغة يتم لكل utterance عبر خيارات التوليد
+بدلاً من إعادة تحميل الأوزان. كما يوضح توثيق MediaPipe أن مسار GPU يستخدم GPU
+لـneural vocoder مع بقاء acoustic stage على CPU، وأن حزمة CPU منفصلة مناسبة للأجهزة
+التي لا توفر GPU صالحاً. لهذا بقيت إدارة الجلسة وModelStorageManager وfallback
+داخل المحرك الحالي، ولم تُنشأ إدارة نماذج موازية. [2] [3] [4]
+
+أظهرت المراجعة أيضاً أن `bf_emma` صوت بريطاني، ولذلك أضيفت مطابقة locale حتمية في
+`ModelSpec.localeFor`: الأصوات التي تبدأ بـ`bf_` أو `bm_` تستخدم `en-GB`، بينما
+تبقى `af_heart` و`af_bella` على `en-US`. أضيف اختبار يمنع خلط اللهجة مع locale.
+
+هذه المراجعة الوثائقية لا تُعد اختباراً صوتياً ميدانياً. لا توجد في البيئة الحالية
+نتيجة تشغيل على هاتف Android حقيقي بأوزان Kokoro المثبتة، لذلك لا يُدّعى TTFA أو
+RTF أو جودة نطق سمعية من نتائج Robolectric/Fake sessions.
+
+## المراجع
+
+[1]: https://huggingface.co/litert-community/Kokoro-82M "LiteRT Community Kokoro-82M model card"
+[2]: https://developers.google.com/edge/mediapipe/solutions/audio/text_to_speech "Google MediaPipe Text-to-Speech"
+[3]: https://github.com/google-ai-edge/LiteRT-LM/blob/main/omni/docs/Kokoro-82M.README.md "LiteRT-LM Kokoro-82M README"
+[4]: https://developers.google.com/edge/api/mediapipe/java/com/google/mediapipe/tasks/audio/texttospeech/package-summary "MediaPipe Java Text-to-Speech API"

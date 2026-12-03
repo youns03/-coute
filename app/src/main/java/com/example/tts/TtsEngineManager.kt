@@ -406,8 +406,8 @@ class TtsEngineManager internal constructor(
         }
 
         val spec = modelCatalog.findById(modelId)
-        val locale = spec?.localeFor(languageCode) ?: "fr-FR"
         val resolvedVoice = voiceId.ifBlank { spec?.defaultVoiceFor(languageCode) ?: "ff_siwis" }
+        val locale = spec?.localeFor(languageCode, resolvedVoice) ?: "fr-FR"
 
         return@withLock try {
             onTtsActivityCallback?.invoke()
@@ -453,8 +453,8 @@ class TtsEngineManager internal constructor(
             }
 
             val spec = modelCatalog.findById(modelId)
-            val locale = spec?.localeFor(languageCode) ?: "fr-FR"
             val resolvedVoice = voiceId.ifBlank { spec?.defaultVoiceFor(languageCode) ?: "ff_siwis" }
+            val locale = spec?.localeFor(languageCode, resolvedVoice) ?: "fr-FR"
 
             try {
                 onTtsActivityCallback?.invoke()
