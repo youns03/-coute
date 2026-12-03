@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,37 +37,46 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.domain.PlaybackStatus
+import com.example.domain.ReadingTrackingState
 import com.example.domain.ScriptDirectionDetector
 import com.example.domain.Sentence
 import com.example.ui.components.AtelierCard
@@ -79,12 +85,50 @@ import com.example.ui.theme.FrenchSerifFamily
 import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.UiSansFamily
 import com.example.ui.theme.withTabularNumbers
+import kotlin.math.abs
 
 enum class ParagraphPresentationMode {
     CURRENT_CARD,
     FLAT_A,
     ACTIVE_HIGHLIGHT_B
 }
+
+internal enum class WordHighlightVisualState {
+    UNREAD,
+    READ,
+    CURRENT
+}
+
+@Immutable
+internal data class ParagraphWordSpan(
+    val word: String,
+    val sentenceIndex: Int,
+    val startInParagraph: Int,
+    val endInParagraph: Int,
+    val startInSentence: Int,
+    val endInSentence: Int
+)
+
+@Immutable
+internal data class ParagraphSentenceSpan(
+    val sentenceIndex: Int,
+    val sentenceId: Long,
+    val startInParagraph: Int,
+    val endInParagraph: Int
+)
+
+@Immutable
+internal data class PreparedParagraphText(
+    val annotatedString: AnnotatedString,
+    val sentences: List<ParagraphSentenceSpan>,
+    val words: List<ParagraphWordSpan>
+)
+
+internal val ReadHighlightedWordsKey = SemanticsPropertyKey<List<String>>("ReadHighlightedWords")
+internal val CurrentHighlightedWordKey = SemanticsPropertyKey<String?>("CurrentHighlightedWord")
+
+internal var SemanticsPropertyReceiver.readHighlightedWords by ReadHighlightedWordsKey
+internal var SemanticsPropertyReceiver.currentHighlightedWord by CurrentHighlightedWordKey
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -96,11 +140,8 @@ internal fun ReaderParagraphItem(
     isSelectedParagraph: Boolean,
     isLastParagraph: Boolean,
     activeSentenceIdx: Int,
-    activeWordStartChar: Int,
-    activeWordEndChar: Int,
-    playbackStatus: PlaybackStatus,
-    isAutoFollowEnabled: Boolean,
-    returnToAudioRequest: Int,
+    trackingState: ReadingTrackingState,
+    isTrackingThisChapter: Boolean,
     showInlineTranslations: Boolean,
     isParagraphTranslating: Boolean,
     cachedParagraphTranslation: String?,
@@ -114,9 +155,11 @@ internal fun ReaderParagraphItem(
     onPlayFromSentence: (Sentence) -> Unit,
     onSaveParagraphVocab: (List<Sentence>, String) -> Unit,
     onSaveSentenceVocab: (Sentence, String) -> Unit,
+    onActiveLinePositioned: (ActiveReadingLineAnchor) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val atelier = LocalEcouteAtelierColors.current
+    val density = LocalDensity.current
     val allParagraphRevealed = paragraphSentences.all {
         showInlineTranslations || it.id in revealedSentenceIds
     }
@@ -127,6 +170,9 @@ internal fun ReaderParagraphItem(
     val effectiveOriginalFontSp = readerFontSizeSp.coerceIn(18f, 30f)
     val effectiveLineMultiplier = readerLineHeightMultiplier.coerceIn(1.3f, 2.2f)
     val translationFontSp = (effectiveOriginalFontSp - 3f).coerceIn(15f, 26f)
+
+    var itemRootCoords: LayoutCoordinates? = remember(paragraphIndex) { null }
+    var textTopInItemPx by remember(paragraphIndex) { mutableFloatStateOf(0f) }
 
     val innerBody: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -180,70 +226,89 @@ internal fun ReaderParagraphItem(
                     paragraphSentences.joinToString(" ") { it.originalText }
                 )
             }
-            val paragraphBringIntoViewRequester = remember(paragraphIndex) { BringIntoViewRequester() }
             var paragraphTextLayout by remember(paragraphIndex) { mutableStateOf<TextLayoutResult?>(null) }
+
+            val prepared = remember(paragraphSentences) {
+                buildPreparedParagraphText(paragraphSentences)
+            }
+
+            // Report exact line coordinates of the active spoken word to the single scroll coordinator.
+            LaunchedEffect(
+                isActiveParagraph,
+                activeSentenceIdx,
+                trackingState.activeWordStartChar,
+                paragraphTextLayout,
+                textTopInItemPx,
+                prepared
+            ) {
+                if (!isActiveParagraph) return@LaunchedEffect
+                val layout = paragraphTextLayout ?: return@LaunchedEffect
+                val textLen = prepared.annotatedString.length
+                if (textLen <= 0 || layout.lineCount <= 0) return@LaunchedEffect
+
+                val sentenceSpan = prepared.sentences.firstOrNull { it.sentenceIndex == activeSentenceIdx }
+                val rawAnchorChar = when {
+                    sentenceSpan != null &&
+                        trackingState.activeSentenceIndex == activeSentenceIdx &&
+                        trackingState.activeWordStartChar >= 0 ->
+                        sentenceSpan.startInParagraph + trackingState.activeWordStartChar
+                    sentenceSpan != null -> sentenceSpan.startInParagraph
+                    else -> 0
+                }
+                val safeChar = rawAnchorChar.coerceIn(0, textLen - 1)
+                val lineIndex = layout.getLineForOffset(safeChar)
+
+                onActiveLinePositioned(
+                    ActiveReadingLineAnchor(
+                        paragraphIndex = paragraphIndex,
+                        lineIndex = lineIndex,
+                        lineTopInItemPx = textTopInItemPx + layout.getLineTop(lineIndex),
+                        lineBottomInItemPx = textTopInItemPx + layout.getLineBottom(lineIndex)
+                    )
+                )
+            }
 
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (isArabicParagraph) LayoutDirection.Rtl else LayoutDirection.Ltr
             ) {
-                val wordHighlightColor = atelier.readerSageAccent
-                val wordHighlightBg = atelier.wordHighlightBg
-                val sentenceHighlightBg = atelier.readerSentenceHighlightBg
-                val annotated = remember(
-                    paragraphSentences,
-                    activeSentenceIdx,
-                    activeWordStartChar,
-                    activeWordEndChar,
-                    wordHighlightColor,
-                    wordHighlightBg,
-                    sentenceHighlightBg
+                val readWordBg = atelier.wordReadHighlightBg
+                val currentWordBg = atelier.wordHighlightBg
+                val fontSizePx = with(density) { effectiveOriginalFontSp.sp.toPx() }
+                val cornerRadiusPx = with(density) { 4.dp.toPx() }
+
+                val highlightedWordStates = remember(
+                    prepared,
+                    trackingState.sessionId,
+                    trackingState.sessionStartSentenceIndex,
+                    trackingState.activeSentenceIndex,
+                    trackingState.activeWordStartChar,
+                    trackingState.activeWordEndChar,
+                    trackingState.reachedWordEndCharInSentence,
+                    isTrackingThisChapter
                 ) {
-                    buildParagraphAnnotatedString(
-                        sentences = paragraphSentences,
-                        activeSentenceIndex = activeSentenceIdx,
-                        activeWordStart = activeWordStartChar,
-                        activeWordEnd = activeWordEndChar,
-                        highlightColor = wordHighlightColor,
-                        wordHighlightBackground = wordHighlightBg,
-                        sentenceHighlightBackground = sentenceHighlightBg
+                    resolveParagraphWordHighlightStates(
+                        prepared = prepared,
+                        tracking = trackingState,
+                        isTrackingThisChapter = isTrackingThisChapter
                     )
                 }
 
-                LaunchedEffect(
-                    activeSentenceIdx,
-                    playbackStatus,
-                    isAutoFollowEnabled,
-                    returnToAudioRequest,
-                    paragraphTextLayout,
-                    annotated
-                ) {
-                    val shouldRevealCurrentSentence = currentSentence != null &&
-                        isAutoFollowEnabled &&
-                        (playbackStatus == PlaybackStatus.PLAYING || returnToAudioRequest > 0)
-                    val layout = paragraphTextLayout
-                    if (shouldRevealCurrentSentence && layout != null && layout.size.width > 0) {
-                        val sentenceRange = annotated.getStringAnnotations(
-                            tag = "SENTENCE",
-                            start = 0,
-                            end = annotated.length
-                        ).firstOrNull { it.item == currentSentence.id.toString() }
-                        if (sentenceRange != null && sentenceRange.end > sentenceRange.start) {
-                            val firstLine = layout.getLineForOffset(sentenceRange.start)
-                            val lastLine = layout.getLineForOffset(sentenceRange.end - 1)
-                            paragraphBringIntoViewRequester.bringIntoView(
-                                Rect(
-                                    left = 0f,
-                                    top = layout.getLineTop(firstLine),
-                                    right = layout.size.width.toFloat(),
-                                    bottom = layout.getLineBottom(lastLine)
-                                )
-                            )
-                        }
+                val semanticReadWords = remember(prepared, highlightedWordStates) {
+                    if (highlightedWordStates.isEmpty()) {
+                        emptyList()
+                    } else {
+                        prepared.words.indices
+                            .filter { idx -> highlightedWordStates[idx] == WordHighlightVisualState.READ }
+                            .map { idx -> prepared.words[idx].word }
                     }
+                }
+                val semanticCurrentWord = remember(prepared, highlightedWordStates) {
+                    val currentIdx = highlightedWordStates.indexOfFirst { it == WordHighlightVisualState.CURRENT }
+                    if (currentIdx >= 0) prepared.words[currentIdx].word else null
                 }
 
                 Text(
-                    text = annotated,
+                    text = prepared.annotatedString,
                     onTextLayout = { paragraphTextLayout = it },
                     style = TextStyle(
                         fontFamily = if (isArabicParagraph) ArabicSansFamily else FrenchSerifFamily,
@@ -254,15 +319,58 @@ internal fun ReaderParagraphItem(
                         textAlign = TextAlign.Start
                     ),
                     modifier = Modifier
-                        .bringIntoViewRequester(paragraphBringIntoViewRequester)
                         .fillMaxWidth()
-                        .pointerInput(annotated, paragraphSentences, currentSentence, isArabicParagraph) {
+                        .onGloballyPositioned { coords ->
+                            val root = itemRootCoords
+                            if (root != null && root.isAttached && coords.isAttached) {
+                                val topInItem = root.localPositionOf(coords, Offset.Zero).y
+                                if (abs(topInItem - textTopInItemPx) > 0.5f) {
+                                    textTopInItemPx = topInItem
+                                }
+                            }
+                        }
+                        .drawBehind {
+                            val layout = paragraphTextLayout ?: return@drawBehind
+                            if (highlightedWordStates.isEmpty() || layout.layoutInput.text.isEmpty()) {
+                                return@drawBehind
+                            }
+                            val corner = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+                            for (i in prepared.words.indices) {
+                                val visualState = highlightedWordStates[i]
+                                if (visualState == WordHighlightVisualState.UNREAD) continue
+                                val bgColor = if (visualState == WordHighlightVisualState.CURRENT) {
+                                    currentWordBg
+                                } else {
+                                    readWordBg
+                                }
+                                val span = prepared.words[i]
+                                val boxes = computeWordHighlightBoxes(
+                                    layout = layout,
+                                    startInParagraph = span.startInParagraph,
+                                    endInParagraph = span.endInParagraph,
+                                    fontSizePx = fontSizePx
+                                )
+                                for (box in boxes) {
+                                    drawRoundRect(
+                                        color = bgColor,
+                                        topLeft = Offset(box.left, box.top),
+                                        size = Size(box.width, box.height),
+                                        cornerRadius = corner
+                                    )
+                                }
+                            }
+                        }
+                        .semantics {
+                            readHighlightedWords = semanticReadWords
+                            currentHighlightedWord = semanticCurrentWord
+                        }
+                        .pointerInput(prepared, paragraphSentences, currentSentence, isArabicParagraph) {
                             detectTapGestures { pos ->
                                 onSelectParagraph(paragraphIndex)
                                 val layout = paragraphTextLayout ?: return@detectTapGestures
                                 val offset = layout.getOffsetForPosition(pos)
-                                val word = annotated.getStringAnnotations("WORD", offset, offset).firstOrNull()
-                                val sentenceTag = annotated.getStringAnnotations("SENTENCE", offset, offset).firstOrNull()
+                                val word = prepared.annotatedString.getStringAnnotations("WORD", offset, offset).firstOrNull()
+                                val sentenceTag = prepared.annotatedString.getStringAnnotations("SENTENCE", offset, offset).firstOrNull()
                                 val sentence = paragraphSentences.firstOrNull {
                                     it.id.toString() == sentenceTag?.item
                                 }
@@ -296,6 +404,8 @@ internal fun ReaderParagraphItem(
         }
     }
 
+    val positionedModifier = modifier.onGloballyPositioned { itemRootCoords = it }
+
     when (presentationMode) {
         ParagraphPresentationMode.CURRENT_CARD -> {
             AtelierCard(
@@ -311,7 +421,7 @@ internal fun ReaderParagraphItem(
                 },
                 elevation = if (isActiveParagraph) 1.dp else 0.dp,
                 shape = RoundedCornerShape(20.dp),
-                modifier = modifier
+                modifier = positionedModifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             ) {
@@ -337,7 +447,7 @@ internal fun ReaderParagraphItem(
 
         ParagraphPresentationMode.FLAT_A -> {
             Column(
-                modifier = modifier
+                modifier = positionedModifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
             ) {
@@ -367,7 +477,7 @@ internal fun ReaderParagraphItem(
             Surface(
                 color = animatedBg,
                 shape = RoundedCornerShape(20.dp),
-                modifier = modifier
+                modifier = positionedModifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
             ) {
@@ -603,61 +713,153 @@ private fun ParagraphTranslationSection(
     }
 }
 
-internal fun buildParagraphAnnotatedString(
-    sentences: List<Sentence>,
-    activeSentenceIndex: Int,
-    activeWordStart: Int,
-    activeWordEnd: Int,
-    highlightColor: Color,
-    wordHighlightBackground: Color,
-    sentenceHighlightBackground: Color
-): AnnotatedString = buildAnnotatedString {
-    var paragraphOffset = 0
-    val wordRegex = Regex("""[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*""")
-    sentences.forEachIndexed { index, sentence ->
-        val sentenceStart = paragraphOffset
-        append(sentence.originalText)
-        val sentenceEnd = sentenceStart + sentence.originalText.length
-        if (sentenceEnd > sentenceStart) {
-            addStringAnnotation("SENTENCE", sentence.id.toString(), sentenceStart, sentenceEnd)
-        }
-        wordRegex.findAll(sentence.originalText).forEach { match ->
-            addStringAnnotation(
-                "WORD",
-                match.value,
-                sentenceStart + match.range.first,
-                sentenceStart + match.range.last + 1
-            )
-        }
-        if (sentence.sentenceIndex == activeSentenceIndex && sentenceEnd > sentenceStart) {
-            val hasWordRange = activeWordStart >= 0 &&
-                activeWordEnd > activeWordStart &&
-                activeWordEnd <= sentence.originalText.length
-            addStyle(
-                SpanStyle(
-                    background = sentenceHighlightBackground,
-                    textDecoration = if (hasWordRange) TextDecoration.None else TextDecoration.Underline
-                ),
-                start = sentenceStart,
-                end = sentenceEnd
-            )
-            if (hasWordRange) {
-                addStyle(
-                    SpanStyle(
-                        background = wordHighlightBackground,
-                        color = highlightColor,
-                        fontWeight = FontWeight.SemiBold,
-                        textDecoration = TextDecoration.Underline
-                    ),
-                    start = sentenceStart + activeWordStart,
-                    end = sentenceStart + activeWordEnd
+private val paragraphWordRegex = Regex("""[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*""")
+
+internal fun buildPreparedParagraphText(sentences: List<Sentence>): PreparedParagraphText {
+    val sentenceSpans = ArrayList<ParagraphSentenceSpan>(sentences.size)
+    val wordSpans = ArrayList<ParagraphWordSpan>()
+    val annotated = buildAnnotatedString {
+        var paragraphOffset = 0
+        sentences.forEachIndexed { index, sentence ->
+            val sentenceStart = paragraphOffset
+            append(sentence.originalText)
+            val sentenceEnd = sentenceStart + sentence.originalText.length
+            if (sentenceEnd > sentenceStart) {
+                addStringAnnotation("SENTENCE", sentence.id.toString(), sentenceStart, sentenceEnd)
+                sentenceSpans.add(
+                    ParagraphSentenceSpan(
+                        sentenceIndex = sentence.sentenceIndex,
+                        sentenceId = sentence.id,
+                        startInParagraph = sentenceStart,
+                        endInParagraph = sentenceEnd
+                    )
                 )
             }
-        }
-        paragraphOffset = sentenceEnd
-        if (index < sentences.lastIndex) {
-            append(" ")
-            paragraphOffset++
+            paragraphWordRegex.findAll(sentence.originalText).forEach { match ->
+                val wordStartInSentence = match.range.first
+                val wordEndInSentence = match.range.last + 1
+                val pStart = sentenceStart + wordStartInSentence
+                val pEnd = sentenceStart + wordEndInSentence
+                addStringAnnotation("WORD", match.value, pStart, pEnd)
+                wordSpans.add(
+                    ParagraphWordSpan(
+                        word = match.value,
+                        sentenceIndex = sentence.sentenceIndex,
+                        startInParagraph = pStart,
+                        endInParagraph = pEnd,
+                        startInSentence = wordStartInSentence,
+                        endInSentence = wordEndInSentence
+                    )
+                )
+            }
+            paragraphOffset = sentenceEnd
+            if (index < sentences.lastIndex) {
+                append(" ")
+                paragraphOffset++
+            }
         }
     }
+    return PreparedParagraphText(
+        annotatedString = annotated,
+        sentences = sentenceSpans,
+        words = wordSpans
+    )
+}
+
+internal fun resolveParagraphWordHighlightStates(
+    prepared: PreparedParagraphText,
+    tracking: ReadingTrackingState,
+    isTrackingThisChapter: Boolean
+): List<WordHighlightVisualState> {
+    if (!isTrackingThisChapter ||
+        prepared.words.isEmpty() ||
+        tracking.sessionStartSentenceIndex < 0 ||
+        tracking.activeSentenceIndex < 0
+    ) {
+        return emptyList()
+    }
+
+    val activeSentence = tracking.activeSentenceIndex
+    val sessionStart = tracking.sessionStartSentenceIndex
+    val hasActiveWord = tracking.activeWordStartChar >= 0 &&
+        tracking.activeWordEndChar > tracking.activeWordStartChar
+    val reachedEnd = tracking.reachedWordEndCharInSentence.coerceAtLeast(0)
+
+    return prepared.words.map { span ->
+        when {
+            span.sentenceIndex < sessionStart -> WordHighlightVisualState.UNREAD
+            span.sentenceIndex < activeSentence -> WordHighlightVisualState.READ
+            span.sentenceIndex == activeSentence -> {
+                val overlapsCurrent = hasActiveWord &&
+                    span.endInSentence > tracking.activeWordStartChar &&
+                    span.startInSentence < tracking.activeWordEndChar
+                when {
+                    overlapsCurrent -> WordHighlightVisualState.CURRENT
+                    (hasActiveWord && span.endInSentence <= tracking.activeWordStartChar) ||
+                        span.endInSentence <= reachedEnd -> WordHighlightVisualState.READ
+                    else -> WordHighlightVisualState.UNREAD
+                }
+            }
+            else -> WordHighlightVisualState.UNREAD
+        }
+    }
+}
+
+/**
+ * Computes tight per-line glyph bounding boxes strictly inside [startInParagraph, endInParagraph)
+ * without extending beyond word width or into inter-line leading whitespace.
+ */
+internal fun computeWordHighlightBoxes(
+    layout: TextLayoutResult,
+    startInParagraph: Int,
+    endInParagraph: Int,
+    fontSizePx: Float
+): List<Rect> {
+    val textLen = layout.layoutInput.text.length
+    if (textLen <= 0 || startInParagraph < 0 || endInParagraph <= startInParagraph) return emptyList()
+    val safeStart = startInParagraph.coerceIn(0, textLen - 1)
+    val safeEnd = endInParagraph.coerceIn(safeStart + 1, textLen)
+
+    val firstLine = layout.getLineForOffset(safeStart)
+    val lastLine = layout.getLineForOffset((safeEnd - 1).coerceAtLeast(safeStart))
+    val maxWidth = layout.size.width.toFloat().coerceAtLeast(0f)
+    val results = ArrayList<Rect>((lastLine - firstLine + 1).coerceAtLeast(1))
+
+    for (line in firstLine..lastLine) {
+        val lineStart = layout.getLineStart(line)
+        val lineEnd = layout.getLineEnd(line, visibleEnd = true)
+        val segStart = maxOf(safeStart, lineStart)
+        val segEnd = minOf(safeEnd, lineEnd)
+        if (segEnd <= segStart) continue
+
+        var minLeft = Float.POSITIVE_INFINITY
+        var maxRight = Float.NEGATIVE_INFINITY
+        for (charIdx in segStart until segEnd) {
+            val charBox = layout.getBoundingBox(charIdx)
+            if (charBox.left < minLeft) minLeft = charBox.left
+            if (charBox.right > maxRight) maxRight = charBox.right
+        }
+        if (!minLeft.isFinite() || !maxRight.isFinite()) continue
+
+        val clampedLeft = minLeft.coerceIn(0f, maxWidth)
+        val clampedRight = maxRight.coerceIn(clampedLeft, maxWidth)
+        if (clampedRight <= clampedLeft) continue
+
+        val lineTop = layout.getLineTop(line)
+        val lineBottom = layout.getLineBottom(line)
+        val baseline = layout.getLineBaseline(line)
+        val inkTop = (baseline - fontSizePx * 0.90f).coerceIn(lineTop, lineBottom)
+        val inkBottom = (baseline + fontSizePx * 0.24f).coerceIn(inkTop + 1f, lineBottom)
+        if (inkBottom <= inkTop) continue
+
+        results.add(
+            Rect(
+                left = clampedLeft,
+                top = inkTop,
+                right = clampedRight,
+                bottom = inkBottom
+            )
+        )
+    }
+    return results
 }

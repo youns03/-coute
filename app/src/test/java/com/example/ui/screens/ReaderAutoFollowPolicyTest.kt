@@ -1,21 +1,30 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import com.example.domain.PlaybackStatus
 import com.example.ui.theme.InkBackgroundDark
 import com.example.ui.theme.InkSurfaceDark
 import com.example.ui.theme.InkSurfaceVariantDark
+import com.example.ui.theme.OnInkDark
 import com.example.ui.theme.OnInkVariantDark
+import com.example.ui.theme.OnPaperLight
 import com.example.ui.theme.OnPaperVariantLight
 import com.example.ui.theme.OnReaderSageAccentDark
 import com.example.ui.theme.OnReaderSageAccentLight
 import com.example.ui.theme.PaperBackgroundLight
 import com.example.ui.theme.PaperSurfaceLight
+import com.example.ui.theme.ReaderActiveParagraphBgDark
+import com.example.ui.theme.ReaderActiveParagraphBgLight
 import com.example.ui.theme.ReaderSageAccentDark
 import com.example.ui.theme.ReaderSageAccentLight
 import com.example.ui.theme.ReaderTranslationTextDark
 import com.example.ui.theme.ReaderTranslationTextLight
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import com.example.ui.theme.WordHighlightBgDark
+import com.example.ui.theme.WordHighlightBgLight
+import com.example.ui.theme.WordReadHighlightBgDark
+import com.example.ui.theme.WordReadHighlightBgLight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,6 +84,50 @@ class ReaderAutoFollowPolicyTest {
     }
 
     @Test
+    fun `smart line auto scroll avoids jitter in comfort zone and advances on long multi-line paragraphs`() {
+        val stable = computeSmartAutoScrollAdjustmentPx(
+            itemOffsetPx = 120,
+            lineTopInItemPx = 240f,
+            lineBottomInItemPx = 280f,
+            viewportHeightPx = 1000,
+            topReservedPx = 120,
+            bottomReservedPx = 80
+        )
+        assertEquals(0, stable)
+
+        val scrollDown = computeSmartAutoScrollAdjustmentPx(
+            itemOffsetPx = -300,
+            lineTopInItemPx = 1080f,
+            lineBottomInItemPx = 1125f,
+            viewportHeightPx = 1000,
+            topReservedPx = 120,
+            bottomReservedPx = 80
+        )
+        assertTrue("Bottom spoken line in tall paragraph must advance viewport down", scrollDown > 300)
+
+        val scrollUp = computeSmartAutoScrollAdjustmentPx(
+            itemOffsetPx = -100,
+            lineTopInItemPx = 140f,
+            lineBottomInItemPx = 180f,
+            viewportHeightPx = 1000,
+            topReservedPx = 120,
+            bottomReservedPx = 80
+        )
+        assertTrue("Line above top reserved inset must scroll backward", scrollUp < 0)
+    }
+
+    @Test
+    fun `smart scroll duration scales faster at higher speech speeds without snapping`() {
+        val normalMs = computeSmartScrollDurationMs(scrollDistancePx = 280f, playbackSpeed = 0.92f)
+        val fastMs = computeSmartScrollDurationMs(scrollDistancePx = 280f, playbackSpeed = 1.75f)
+        val slowMs = computeSmartScrollDurationMs(scrollDistancePx = 280f, playbackSpeed = 0.70f)
+        assertTrue(fastMs < normalMs)
+        assertTrue(normalMs < slowMs)
+        assertTrue(fastMs in 110..420)
+        assertTrue(slowMs in 110..420)
+    }
+
+    @Test
     fun `paragraph visibility helper detects when user scrolls back to active item`() {
         val visible = listOf(Triple(2, 150, 260), Triple(3, 430, 280))
         assertTrue(isParagraphComfortablyVisible(2, visible, viewportHeightPx = 1000, topReservedPx = 120))
@@ -82,7 +135,7 @@ class ReaderAutoFollowPolicyTest {
     }
 
     @Test
-    fun `reader theme tokens satisfy minimum WCAG 4_5 to 1 contrast`() {
+    fun `reader theme tokens and cumulative orange word highlights satisfy minimum WCAG 4_5 to 1 contrast`() {
         assertTrue(contrastRatio(OnInkVariantDark, InkSurfaceDark) >= 4.5)
         assertTrue(contrastRatio(OnInkVariantDark, InkSurfaceVariantDark) >= 4.5)
         assertTrue(contrastRatio(ReaderTranslationTextDark, InkBackgroundDark) >= 4.5)
@@ -92,6 +145,21 @@ class ReaderAutoFollowPolicyTest {
         assertTrue(contrastRatio(OnPaperVariantLight, PaperSurfaceLight) >= 4.5)
         assertTrue(contrastRatio(ReaderTranslationTextLight, PaperBackgroundLight) >= 4.5)
         assertTrue(contrastRatio(ReaderSageAccentLight, OnReaderSageAccentLight) >= 4.5)
+
+        val lightActiveSurface = ReaderActiveParagraphBgLight.compositeOver(PaperBackgroundLight)
+        val lightReadBg = WordReadHighlightBgLight.compositeOver(lightActiveSurface)
+        val lightCurrentBg = WordHighlightBgLight.compositeOver(lightActiveSurface)
+        assertTrue(contrastRatio(OnPaperLight, lightReadBg) >= 4.5)
+        assertTrue(contrastRatio(OnPaperLight, lightCurrentBg) >= 4.5)
+
+        val darkActiveSurface = ReaderActiveParagraphBgDark.compositeOver(InkBackgroundDark)
+        val darkReadBg = WordReadHighlightBgDark.compositeOver(darkActiveSurface)
+        val darkCurrentBg = WordHighlightBgDark.compositeOver(darkActiveSurface)
+        assertTrue(contrastRatio(OnInkDark, darkReadBg) >= 4.5)
+        assertTrue(contrastRatio(OnInkDark, darkCurrentBg) >= 4.5)
+
+        assertTrue(WordHighlightBgLight.alpha > WordReadHighlightBgLight.alpha)
+        assertTrue(WordHighlightBgDark.alpha > WordReadHighlightBgDark.alpha)
     }
 
     private fun contrastRatio(first: Color, second: Color): Double {

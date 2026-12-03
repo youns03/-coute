@@ -53,8 +53,10 @@ val OutlineVariantDark = Color(0xFF212422)
 // Atelier Accents & Calm Reader Tokens
 val AtelierWarmGoldLight = Color(0xFFD99B26)
 val AtelierWarmGoldDark = Color(0xFFE5C17B)
-val WordHighlightBgLight = Color(0x33236454)
-val WordHighlightBgDark = Color(0x4558A38D)
+val WordReadHighlightBgLight = Color(0x24E87A1E)
+val WordReadHighlightBgDark = Color(0x2BFF9436)
+val WordHighlightBgLight = Color(0x4AE87A1E)
+val WordHighlightBgDark = Color(0x4FFF9436)
 
 val ReaderSageAccentLight = SageTertiaryLight
 val OnReaderSageAccentLight = OnSageLight

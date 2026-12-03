@@ -30,13 +30,16 @@ import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.ModelSpec
 import com.example.domain.PlaybackStatus
 import com.example.domain.PlaybackUiState
+import com.example.domain.ReadingTrackingState
 import com.example.domain.RecentActivity
 import com.example.domain.RuntimeEngineKind
 import com.example.domain.Sentence
+import com.example.domain.SentenceSyncTimeline
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.SpeechTimestampAligner
 import com.example.domain.SpeedControlMode
 import com.example.domain.UserSettings
+import com.example.domain.WordTimingSource
 import com.example.domain.WordTimestampRange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +59,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 internal interface AudioTrackHandle {
     val isInitialized: Boolean
@@ -496,6 +502,7 @@ class AudioPlaybackController internal constructor(
                     return@launch
                 }
                 val preferredVoice = resolvePreferredVoice(resolvedSpec, normLang, settings.activeVoiceId)
+                val sessionAnchorSentence = sentences[safeStart].sentenceIndex
 
                 updateStateIfSessionValid(sessionId) {
                     PlaybackUiState(
@@ -514,7 +521,20 @@ class AudioPlaybackController internal constructor(
                         activeVoiceId = preferredVoice,
                         activeLanguageCode = normLang,
                         sleepTimerRemainingSec = sleepTimerRemainingSec,
-                        sleepTimerEndOfChapter = sleepTimerEndOfChapter
+                        sleepTimerEndOfChapter = sleepTimerEndOfChapter,
+                        tracking = ReadingTrackingState(
+                            sessionId = sessionId,
+                            bookId = bookId,
+                            chapterIndex = chapterIndex,
+                            sessionStartSentenceIndex = sessionAnchorSentence,
+                            activeParagraphIndex = sentences[safeStart].paragraphIndex,
+                            activeSentenceIndex = sentences[safeStart].sentenceIndex,
+                            activeWordStartChar = -1,
+                            activeWordEndChar = -1,
+                            reachedWordEndCharInSentence = 0,
+                            timingSource = WordTimingSource.NONE,
+                            isActivelySpeaking = false
+                        )
                     )
                 }
 
@@ -554,7 +574,8 @@ class AudioPlaybackController internal constructor(
                     updateStateIfSessionValid(sessionId) {
                         it.copy(
                             status = PlaybackStatus.ERROR,
-                            errorMessage = "تعذر الحصول على تركيز الصوت من النظام."
+                            errorMessage = "تعذر الحصول على تركيز الصوت من النظام.",
+                            tracking = it.tracking.copy(isActivelySpeaking = false)
                         )
                     }
                     return@launch
@@ -580,7 +601,20 @@ class AudioPlaybackController internal constructor(
                             currentSentenceText = currentSentence.originalText,
                             activeWordStartChar = -1,
                             activeWordEndChar = -1,
-                            errorMessage = null
+                            errorMessage = null,
+                            tracking = it.tracking.copy(
+                                sessionId = sessionId,
+                                bookId = bookId,
+                                chapterIndex = chapterIndex,
+                                sessionStartSentenceIndex = sessionAnchorSentence,
+                                activeParagraphIndex = currentSentence.paragraphIndex,
+                                activeSentenceIndex = currentSentence.sentenceIndex,
+                                activeWordStartChar = -1,
+                                activeWordEndChar = -1,
+                                reachedWordEndCharInSentence = 0,
+                                timingSource = WordTimingSource.NONE,
+                                isActivelySpeaking = false
+                            )
                         )
                     }
 
@@ -592,7 +626,12 @@ class AudioPlaybackController internal constructor(
                     )
 
                     while (isActive && isSessionValid(sessionId) && isPausedFlag) {
-                        updateStateIfSessionValid(sessionId) { it.copy(status = PlaybackStatus.PAUSED) }
+                        updateStateIfSessionValid(sessionId) {
+                            it.copy(
+                                status = PlaybackStatus.PAUSED,
+                                tracking = it.tracking.copy(isActivelySpeaking = false)
+                            )
+                        }
                         delay(80L)
                     }
                     if (!isActive || !isSessionValid(sessionId)) break
@@ -661,6 +700,7 @@ class AudioPlaybackController internal constructor(
                             sessionId = sessionId,
                             sentence = currentSentence,
                             spokenText = spokenText,
+                            spec = resolvedSpec,
                             payload = cachedHit,
                             speedMode = settings.speedControlMode
                         )
@@ -708,7 +748,8 @@ class AudioPlaybackController internal constructor(
                             activeWordStartChar = -1,
                             activeWordEndChar = -1,
                             bufferedAheadCount = 0,
-                            sleepTimerEndOfChapter = false
+                            sleepTimerEndOfChapter = false,
+                            tracking = ReadingTrackingState()
                         )
                     }
                 }
@@ -718,14 +759,16 @@ class AudioPlaybackController internal constructor(
                 updateStateIfSessionValid(sessionId) {
                     it.copy(
                         status = PlaybackStatus.ERROR,
-                        errorMessage = "نفدت الذاكرة المتاحة أثناء التشغيل الصوتي. أغلق التطبيقات الخلفية أو بدّل إلى Piper."
+                        errorMessage = "نفدت الذاكرة المتاحة أثناء التشغيل الصوتي. أغلق التطبيقات الخلفية أو بدّل إلى Piper.",
+                        tracking = it.tracking.copy(isActivelySpeaking = false)
                     )
                 }
             } catch (t: Throwable) {
                 updateStateIfSessionValid(sessionId) {
                     it.copy(
                         status = PlaybackStatus.ERROR,
-                        errorMessage = t.message ?: "خطأ غير متوقع أثناء التشغيل"
+                        errorMessage = t.message ?: "خطأ غير متوقع أثناء التشغيل",
+                        tracking = it.tracking.copy(isActivelySpeaking = false)
                     )
                 }
             } finally {
@@ -804,100 +847,165 @@ class AudioPlaybackController internal constructor(
         var totalFramesWritten = 0
         val sampleSegments = mutableListOf<FloatArray>()
         var totalSamplesCollected = 0
-        val collectedTimestamps = mutableListOf<WordTimestampRange>()
+        var collectedTimestamps = emptyList<WordTimestampRange>()
+        var syncTickerJob: Job? = null
+        val tracker = ActiveSentenceSyncTracker(sentence.sentenceIndex, sentence.paragraphIndex)
 
         try {
-            ttsRuntimeGateway.synthesizeSentenceStream(
-                modelId = spec.id,
-                acceleratorMode = acceleratorMode,
-                spokenText = spokenText,
-                languageCode = languageCode,
-                voiceId = voiceId,
-                speed = synthSpeed
-            ).collect { chunk ->
-                if (!isActive || !isSessionValid(sessionId)) {
-                    throw CancellationException("Playback session $sessionId invalidated during stream")
-                }
+            coroutineScope {
+                try {
+                    ttsRuntimeGateway.synthesizeSentenceStream(
+                        modelId = spec.id,
+                        acceleratorMode = acceleratorMode,
+                        spokenText = spokenText,
+                        languageCode = languageCode,
+                        voiceId = voiceId,
+                        speed = synthSpeed
+                    ).collect { chunk ->
+                        if (!isActive || !isSessionValid(sessionId)) {
+                            throw CancellationException("Playback session $sessionId invalidated during stream")
+                        }
 
-                val cleanSamples = AudioChunkCache.sanitizeSamples(chunk.samples)
-                if (cleanSamples.isEmpty() && chunk.wordTimestamps.isEmpty()) return@collect
+                        val cleanSamples = AudioChunkCache.sanitizeSamples(chunk.samples)
+                        if (cleanSamples.isEmpty() && chunk.wordTimestamps.isEmpty()) return@collect
 
-                val chunkRate = chunk.sampleRateHz.coerceIn(
-                    AudioChunkCache.MIN_SAMPLE_RATE,
-                    AudioChunkCache.MAX_SAMPLE_RATE
-                )
-
-                if (activeTrack == null && cleanSamples.isNotEmpty()) {
-                    val opened = openStreamingTrackForSession(sessionId, chunkRate, speedMode)
-                    activeTrack = opened.first
-                    usePcm16 = opened.second
-                    activeSampleRate = chunkRate
-                    updateStateIfSessionValid(sessionId) {
-                        it.copy(
-                            status = if (isPausedFlag) PlaybackStatus.PAUSED else PlaybackStatus.PLAYING,
-                            sentenceIndex = sentence.sentenceIndex,
-                            currentSentenceText = sentence.originalText
+                        val chunkRate = chunk.sampleRateHz.coerceIn(
+                            AudioChunkCache.MIN_SAMPLE_RATE,
+                            AudioChunkCache.MAX_SAMPLE_RATE
                         )
+                        val priorDurationSec = if (activeSampleRate > 0) {
+                            totalFramesWritten.toFloat() / activeSampleRate.toFloat()
+                        } else {
+                            0f
+                        }
+
+                        if (activeTrack == null && cleanSamples.isNotEmpty()) {
+                            val opened = openStreamingTrackForSession(sessionId, chunkRate, speedMode)
+                            activeTrack = opened.first
+                            usePcm16 = opened.second
+                            activeSampleRate = chunkRate
+                            updateStateIfSessionValid(sessionId) {
+                                it.copy(
+                                    status = if (isPausedFlag) PlaybackStatus.PAUSED else PlaybackStatus.PLAYING,
+                                    sentenceIndex = sentence.sentenceIndex,
+                                    paragraphIndex = sentence.paragraphIndex,
+                                    currentSentenceText = sentence.originalText,
+                                    tracking = it.tracking.copy(
+                                        activeParagraphIndex = sentence.paragraphIndex,
+                                        activeSentenceIndex = sentence.sentenceIndex,
+                                        isActivelySpeaking = !isPausedFlag
+                                    )
+                                )
+                            }
+                            syncTickerJob = launchSyncTicker(sessionId, opened.first, chunkRate, tracker)
+                        }
+
+                        if (chunk.wordTimestamps.isNotEmpty()) {
+                            collectedTimestamps = SpeechTimestampAligner.mergeStreamChunkTimestamps(
+                                existing = collectedTimestamps,
+                                incoming = chunk.wordTimestamps,
+                                priorAudioDurationSec = priorDurationSec,
+                                spokenText = spokenText
+                            )
+                            val timeline = SpeechTimestampAligner.buildTimeline(
+                                originalText = sentence.originalText,
+                                spokenText = spokenText,
+                                timestamps = collectedTimestamps,
+                                timingSource = if (spec.supportsWordTimestamps) {
+                                    WordTimingSource.ENGINE_NATIVE
+                                } else {
+                                    WordTimingSource.PROSODIC_FALLBACK
+                                }
+                            )
+                            tracker.setTimeline(timeline)
+                        } else if (collectedTimestamps.isEmpty() && chunk.isFinal && cleanSamples.isNotEmpty()) {
+                            // Engine without native timestamps (or missing timestamps on final chunk):
+                            // build weighted prosodic fallback once full sentence duration is known.
+                            val predictedTotalFrames = totalFramesWritten + cleanSamples.size
+                            val totalDurSec = predictedTotalFrames.toFloat() / activeSampleRate.toFloat()
+                            val fallbackTimeline = SpeechTimestampAligner.buildProsodicFallbackTimeline(
+                                originalText = sentence.originalText,
+                                spokenText = spokenText,
+                                totalDurationSec = totalDurSec
+                            )
+                            if (fallbackTimeline.alignedWords.isNotEmpty()) {
+                                collectedTimestamps = fallbackTimeline.alignedWords
+                                tracker.setTimeline(fallbackTimeline)
+                            }
+                        }
+
+                        if (cleanSamples.isNotEmpty() && totalSamplesCollected < AudioChunkCache.MAX_CACHED_SAMPLES) {
+                            sampleSegments.add(cleanSamples)
+                            totalSamplesCollected += cleanSamples.size
+                        }
+
+                        val track = activeTrack ?: return@collect
+                        if (cleanSamples.isNotEmpty()) {
+                            val written = writeSamplesToTrack(
+                                sessionId = sessionId,
+                                track = track,
+                                samples = cleanSamples,
+                                usePcm16 = usePcm16,
+                                sampleRate = activeSampleRate,
+                                speedMode = speedMode,
+                                tracker = tracker
+                            )
+                            totalFramesWritten += written
+                        }
                     }
-                }
 
-                if (chunk.wordTimestamps.isNotEmpty()) {
-                    collectedTimestamps.addAll(chunk.wordTimestamps)
-                }
+                    if (!isActive || !isSessionValid(sessionId)) return@coroutineScope
 
-                if (cleanSamples.isNotEmpty() && totalSamplesCollected < AudioChunkCache.MAX_CACHED_SAMPLES) {
-                    sampleSegments.add(cleanSamples)
-                    totalSamplesCollected += cleanSamples.size
-                }
-
-                val track = activeTrack ?: return@collect
-                if (cleanSamples.isNotEmpty()) {
-                    val written = writeSamplesToTrack(
-                        sessionId = sessionId,
-                        track = track,
-                        samples = cleanSamples,
-                        usePcm16 = usePcm16,
-                        sampleRate = activeSampleRate,
-                        speedMode = speedMode,
-                        timestamps = SpeechTimestampAligner.align(
+                    // If non-native engine emitted multiple un-timestamped chunks, compute full prosodic
+                    // timeline before caching & drain so highlights stay synchronized throughout drain.
+                    if (collectedTimestamps.isEmpty() && totalFramesWritten > 0) {
+                        val totalDurSec = totalFramesWritten.toFloat() / activeSampleRate.toFloat()
+                        val fallback = SpeechTimestampAligner.buildProsodicFallbackTimeline(
                             originalText = sentence.originalText,
                             spokenText = spokenText,
-                            timestamps = collectedTimestamps
+                            totalDurationSec = totalDurSec
                         )
-                    )
-                    totalFramesWritten += written
+                        if (fallback.alignedWords.isNotEmpty()) {
+                            collectedTimestamps = fallback.alignedWords
+                            tracker.setTimeline(fallback)
+                        }
+                    }
+
+                    if (totalSamplesCollected in 1..AudioChunkCache.MAX_CACHED_SAMPLES) {
+                        val merged = FloatArray(totalSamplesCollected)
+                        var pos = 0
+                        for (seg in sampleSegments) {
+                            seg.copyInto(merged, pos)
+                            pos += seg.size
+                        }
+                        audioCacheGateway.write(
+                            cacheKey,
+                            CachedAudioEntry(merged, activeSampleRate, collectedTimestamps)
+                        )
+                        audioCacheGateway.pruneIfOversized()
+                    }
+
+                    onStreamFinishedBeforeDrain()
+
+                    val track = activeTrack
+                    if (track != null && totalFramesWritten > 0 && isSessionValid(sessionId)) {
+                        drainAudioTrack(
+                            sessionId = sessionId,
+                            track = track,
+                            sampleRate = activeSampleRate,
+                            totalFrames = totalFramesWritten,
+                            tracker = tracker
+                        )
+                    }
+                    if (isActive && isSessionValid(sessionId)) {
+                        tracker.markSentenceFullyRead(sessionId, sentence.originalText)
+                    }
+                } finally {
+                    syncTickerJob?.cancel()
                 }
-            }
-
-            if (!isActive || !isSessionValid(sessionId)) return@withContext
-
-            if (totalSamplesCollected in 1..AudioChunkCache.MAX_CACHED_SAMPLES) {
-                val merged = FloatArray(totalSamplesCollected)
-                var pos = 0
-                for (seg in sampleSegments) {
-                    seg.copyInto(merged, pos)
-                    pos += seg.size
-                }
-                audioCacheGateway.write(
-                    cacheKey,
-                    CachedAudioEntry(merged, activeSampleRate, collectedTimestamps)
-                )
-                audioCacheGateway.pruneIfOversized()
-            }
-
-            onStreamFinishedBeforeDrain()
-
-            val track = activeTrack
-            if (track != null && totalFramesWritten > 0 && isSessionValid(sessionId)) {
-                drainAudioTrack(
-                    sessionId,
-                    track,
-                    activeSampleRate,
-                    totalFramesWritten,
-                    SpeechTimestampAligner.align(sentence.originalText, spokenText, collectedTimestamps)
-                )
             }
         } finally {
+            syncTickerJob?.cancel()
             releaseAudioTrackIfOwner(sessionId)
         }
     }
@@ -906,6 +1014,7 @@ class AudioPlaybackController internal constructor(
         sessionId: Long,
         sentence: Sentence,
         spokenText: String,
+        spec: ModelSpec,
         payload: CachedAudioEntry,
         speedMode: SpeedControlMode
     ) = withContext(Dispatchers.IO) {
@@ -914,42 +1023,74 @@ class AudioPlaybackController internal constructor(
             AudioChunkCache.MIN_SAMPLE_RATE,
             AudioChunkCache.MAX_SAMPLE_RATE
         )
-        val (track, usePcm16) = openStreamingTrackForSession(sessionId, sampleRate, speedMode)
-        try {
-            updateStateIfSessionValid(sessionId) {
-                it.copy(
-                    status = if (isPausedFlag) PlaybackStatus.PAUSED else PlaybackStatus.PLAYING,
-                    sentenceIndex = sentence.sentenceIndex,
-                    currentSentenceText = sentence.originalText
-                )
-            }
-            val written = writeSamplesToTrack(
-                sessionId = sessionId,
-                track = track,
-                samples = payload.samples,
-                usePcm16 = usePcm16,
-                sampleRate = sampleRate,
-                speedMode = speedMode,
-                timestamps = SpeechTimestampAligner.align(
-                    originalText = sentence.originalText,
-                    spokenText = spokenText,
-                    timestamps = payload.wordTimestamps
-                )
+        val timeline = if (payload.wordTimestamps.isNotEmpty()) {
+            SpeechTimestampAligner.buildTimeline(
+                originalText = sentence.originalText,
+                spokenText = spokenText,
+                timestamps = payload.wordTimestamps,
+                timingSource = if (spec.supportsWordTimestamps) {
+                    WordTimingSource.ENGINE_NATIVE
+                } else {
+                    WordTimingSource.PROSODIC_FALLBACK
+                }
             )
-            if (isActive && isSessionValid(sessionId) && written > 0) {
-                drainAudioTrack(
-                    sessionId,
-                    track,
-                    sampleRate,
-                    written,
-                    SpeechTimestampAligner.align(
-                        originalText = sentence.originalText,
-                        spokenText = spokenText,
-                        timestamps = payload.wordTimestamps
+        } else {
+            SpeechTimestampAligner.buildProsodicFallbackTimeline(
+                originalText = sentence.originalText,
+                spokenText = spokenText,
+                totalDurationSec = payload.samples.size.toFloat() / sampleRate.toFloat()
+            )
+        }
+        val tracker = ActiveSentenceSyncTracker(sentence.sentenceIndex, sentence.paragraphIndex).apply {
+            setTimeline(timeline)
+        }
+        val (track, usePcm16) = openStreamingTrackForSession(sessionId, sampleRate, speedMode)
+        var syncTickerJob: Job? = null
+        try {
+            coroutineScope {
+                try {
+                    updateStateIfSessionValid(sessionId) {
+                        it.copy(
+                            status = if (isPausedFlag) PlaybackStatus.PAUSED else PlaybackStatus.PLAYING,
+                            sentenceIndex = sentence.sentenceIndex,
+                            paragraphIndex = sentence.paragraphIndex,
+                            currentSentenceText = sentence.originalText,
+                            tracking = it.tracking.copy(
+                                activeParagraphIndex = sentence.paragraphIndex,
+                                activeSentenceIndex = sentence.sentenceIndex,
+                                timingSource = timeline.timingSource,
+                                isActivelySpeaking = !isPausedFlag
+                            )
+                        )
+                    }
+                    syncTickerJob = launchSyncTicker(sessionId, track, sampleRate, tracker)
+                    val written = writeSamplesToTrack(
+                        sessionId = sessionId,
+                        track = track,
+                        samples = payload.samples,
+                        usePcm16 = usePcm16,
+                        sampleRate = sampleRate,
+                        speedMode = speedMode,
+                        tracker = tracker
                     )
-                )
+                    if (isActive && isSessionValid(sessionId) && written > 0) {
+                        drainAudioTrack(
+                            sessionId = sessionId,
+                            track = track,
+                            sampleRate = sampleRate,
+                            totalFrames = written,
+                            tracker = tracker
+                        )
+                    }
+                    if (isActive && isSessionValid(sessionId)) {
+                        tracker.markSentenceFullyRead(sessionId, sentence.originalText)
+                    }
+                } finally {
+                    syncTickerJob?.cancel()
+                }
             }
         } finally {
+            syncTickerJob?.cancel()
             releaseAudioTrackIfOwner(sessionId)
         }
     }
@@ -967,7 +1108,6 @@ class AudioPlaybackController internal constructor(
                 createdTrack.release()
                 throw CancellationException("Session $sessionId invalidated before track start")
             }
-            // Release any leftover track from an obsolete session before binding the new owner
             currentTrackHandle?.let { previous ->
                 if (previous !== createdTrack) {
                     runCatching {
@@ -993,7 +1133,7 @@ class AudioPlaybackController internal constructor(
         usePcm16: Boolean,
         sampleRate: Int,
         speedMode: SpeedControlMode,
-        timestamps: List<WordTimestampRange>
+        tracker: ActiveSentenceSyncTracker
     ): Int {
         val pcm16Samples = if (usePcm16) {
             ShortArray(samples.size) { i ->
@@ -1014,7 +1154,12 @@ class AudioPlaybackController internal constructor(
                         track.pause()
                     }
                 }
-                updateStateIfSessionValid(sessionId) { it.copy(status = PlaybackStatus.PAUSED) }
+                updateStateIfSessionValid(sessionId) {
+                    it.copy(
+                        status = PlaybackStatus.PAUSED,
+                        tracking = it.tracking.copy(isActivelySpeaking = false)
+                    )
+                }
                 while (isPausedFlag && isSessionValid(sessionId) && currentCoroutineContext().isActive) {
                     delay(45L)
                 }
@@ -1025,7 +1170,12 @@ class AudioPlaybackController internal constructor(
                         track.play()
                     }
                 }
-                updateStateIfSessionValid(sessionId) { it.copy(status = PlaybackStatus.PLAYING) }
+                updateStateIfSessionValid(sessionId) {
+                    it.copy(
+                        status = PlaybackStatus.PLAYING,
+                        tracking = it.tracking.copy(isActivelySpeaking = true)
+                    )
+                }
             }
 
             val count = minOf(stepFrames, samples.size - offset)
@@ -1054,7 +1204,7 @@ class AudioPlaybackController internal constructor(
             }
             zeroWriteCount = 0
             offset += written
-            updateWordHighlightIfAvailable(sessionId, track, sampleRate, timestamps)
+            tracker.syncNow(sessionId, track, sampleRate)
         }
         return offset
     }
@@ -1064,7 +1214,7 @@ class AudioPlaybackController internal constructor(
         track: AudioTrackHandle,
         sampleRate: Int,
         totalFrames: Int,
-        timestamps: List<WordTimestampRange>
+        tracker: ActiveSentenceSyncTracker
     ) {
         val estimatedDurationMs = ((totalFrames.toLong() * 1000L) / sampleRate.toLong()).coerceAtLeast(300L)
         val drainDeadlineMs = System.currentTimeMillis() + estimatedDurationMs + 1500L
@@ -1084,51 +1234,122 @@ class AudioPlaybackController internal constructor(
                     track.playbackHeadPosition to (track.playState == AudioTrack.PLAYSTATE_PLAYING)
                 }
             }
-            updateWordHighlightIfAvailable(sessionId, track, sampleRate, timestamps)
+            tracker.syncNow(sessionId, track, sampleRate)
             if (head >= totalFrames - 256 || !isPlaying) break
-            delay(25L)
+            delay(14L)
         }
     }
 
-    private fun updateWordHighlightIfAvailable(
+    private fun CoroutineScope.launchSyncTicker(
         sessionId: Long,
         track: AudioTrackHandle,
         sampleRate: Int,
-        timestamps: List<WordTimestampRange>
+        tracker: ActiveSentenceSyncTracker
+    ): Job = launch(playbackDispatcher) {
+        while (isActive && isSessionValid(sessionId)) {
+            if (!isPausedFlag) {
+                tracker.syncNow(sessionId, track, sampleRate)
+            }
+            delay(12L)
+        }
+    }
+
+    private inner class ActiveSentenceSyncTracker(
+        private val sentenceIndex: Int,
+        private val paragraphIndex: Int
     ) {
-        if (!isSessionValid(sessionId)) return
-        val head = synchronized(trackLock) {
-            if (!isSessionValid(sessionId) ||
-                activeTrackSessionId != sessionId ||
-                currentTrackHandle !== track ||
-                !track.isInitialized
-            ) {
-                -1
-            } else {
-                track.playbackHeadPosition
+        private val timelineRef = AtomicReference(SentenceSyncTimeline.EMPTY)
+        private val minWordIndex = AtomicInteger(0)
+        private val maxReachedEndChar = AtomicInteger(0)
+        private val maxObservedHead = AtomicInteger(0)
+
+        fun setTimeline(timeline: SentenceSyncTimeline) {
+            timelineRef.set(timeline)
+        }
+
+        fun syncNow(sessionId: Long, track: AudioTrackHandle, sampleRate: Int) {
+            if (!isSessionValid(sessionId) || sampleRate <= 0) return
+            val timeline = timelineRef.get()
+            if (timeline.alignedWords.isEmpty()) return
+
+            val rawHead = synchronized(trackLock) {
+                if (!isSessionValid(sessionId) ||
+                    activeTrackSessionId != sessionId ||
+                    currentTrackHandle !== track ||
+                    !track.isInitialized
+                ) {
+                    -1
+                } else {
+                    track.playbackHeadPosition
+                }
+            }
+            if (rawHead < 0) return
+
+            val safeHead = maxObservedHead.updateAndGet { prev -> maxOf(prev, rawHead) }
+            val playbackSeconds = safeHead.toFloat() / sampleRate.toFloat()
+            val minIdx = minWordIndex.get().coerceIn(0, timeline.alignedWords.lastIndex)
+            val resolved = timeline.resolveAt(playbackSeconds, minWordIndex = minIdx)
+
+            if (resolved.wordIndex >= 0) {
+                minWordIndex.updateAndGet { prev -> maxOf(prev, resolved.wordIndex) }
+            }
+            val nextReachedEnd = maxReachedEndChar.updateAndGet { prev ->
+                maxOf(prev, resolved.reachedWordEndChar)
+            }
+
+            updateStateIfSessionValid(sessionId) { current ->
+                if (current.sentenceIndex != sentenceIndex) return@updateStateIfSessionValid current
+                val maxLen = current.currentSentenceText.length
+                val validStart = if (resolved.activeWordStartChar in 0 until maxLen &&
+                    resolved.activeWordEndChar in (resolved.activeWordStartChar + 1)..maxLen
+                ) {
+                    resolved.activeWordStartChar
+                } else {
+                    -1
+                }
+                val validEnd = if (validStart >= 0) resolved.activeWordEndChar else -1
+                val clampedReached = nextReachedEnd.coerceIn(0, maxLen)
+                val speakingNow = !isPausedFlag && current.status == PlaybackStatus.PLAYING
+
+                if (current.activeWordStartChar == validStart &&
+                    current.activeWordEndChar == validEnd &&
+                    current.tracking.reachedWordEndCharInSentence == clampedReached &&
+                    current.tracking.timingSource == timeline.timingSource &&
+                    current.tracking.isActivelySpeaking == speakingNow
+                ) {
+                    current
+                } else {
+                    current.copy(
+                        activeWordStartChar = validStart,
+                        activeWordEndChar = validEnd,
+                        tracking = current.tracking.copy(
+                            sessionId = sessionId,
+                            activeParagraphIndex = paragraphIndex,
+                            activeSentenceIndex = sentenceIndex,
+                            activeWordStartChar = validStart,
+                            activeWordEndChar = validEnd,
+                            reachedWordEndCharInSentence = clampedReached,
+                            timingSource = timeline.timingSource,
+                            isActivelySpeaking = speakingNow
+                        )
+                    )
+                }
             }
         }
-        if (head < 0 || sampleRate <= 0) return
 
-        val playbackSeconds = head.toFloat() / sampleRate.toFloat()
-        // Prefer the latest-starting interval if a synthesizer emits touching/overlapping ranges.
-        // Clear the old highlight during pauses between words instead of leaving a stale word lit.
-        val match = timestamps.asSequence()
-            .filter { it.startSec.isFinite() && it.endSec.isFinite() &&
-                it.endSec >= it.startSec && playbackSeconds >= it.startSec && playbackSeconds <= it.endSec }
-            .maxByOrNull { it.startSec }
-
-        updateStateIfSessionValid(sessionId) { current ->
-            val validMatch = match?.takeIf {
-                it.startChar >= 0 && it.endChar > it.startChar &&
-                    it.endChar <= current.currentSentenceText.length
-            }
-            val nextStart = validMatch?.startChar ?: -1
-            val nextEnd = validMatch?.endChar ?: -1
-            if (current.activeWordStartChar == nextStart && current.activeWordEndChar == nextEnd) {
-                current
-            } else {
-                current.copy(activeWordStartChar = nextStart, activeWordEndChar = nextEnd)
+        fun markSentenceFullyRead(sessionId: Long, originalText: String) {
+            if (!isSessionValid(sessionId)) return
+            val fullEnd = originalText.length
+            maxReachedEndChar.updateAndGet { prev -> maxOf(prev, fullEnd) }
+            val timeline = timelineRef.get()
+            updateStateIfSessionValid(sessionId) { current ->
+                if (current.sentenceIndex != sentenceIndex) return@updateStateIfSessionValid current
+                current.copy(
+                    tracking = current.tracking.copy(
+                        reachedWordEndCharInSentence = fullEnd,
+                        timingSource = timeline.timingSource
+                    )
+                )
             }
         }
     }
@@ -1149,7 +1370,12 @@ class AudioPlaybackController internal constructor(
                 currentTrackHandle?.pause()
             }
         }
-        updateStateIfSessionValid(pausedSessionId) { it.copy(status = PlaybackStatus.PAUSED) }
+        updateStateIfSessionValid(pausedSessionId) {
+            it.copy(
+                status = PlaybackStatus.PAUSED,
+                tracking = it.tracking.copy(isActivelySpeaking = false)
+            )
+        }
     }
 
     override fun resume() {
@@ -1168,7 +1394,12 @@ class AudioPlaybackController internal constructor(
                     currentTrackHandle?.play()
                 }
             }
-            updateStateIfSessionValid(resumingSession) { it.copy(status = PlaybackStatus.PLAYING) }
+            updateStateIfSessionValid(resumingSession) {
+                it.copy(
+                    status = PlaybackStatus.PLAYING,
+                    tracking = it.tracking.copy(isActivelySpeaking = true)
+                )
+            }
         } else if ((st.status == PlaybackStatus.IDLE || st.status == PlaybackStatus.ERROR) &&
             st.bookId != null &&
             st.bookId != "_standalone_"
@@ -1387,7 +1618,8 @@ class AudioPlaybackController internal constructor(
                     status = PlaybackStatus.IDLE,
                     activeWordStartChar = -1,
                     activeWordEndChar = -1,
-                    bufferedAheadCount = 0
+                    bufferedAheadCount = 0,
+                    tracking = ReadingTrackingState()
                 )
             }
         }

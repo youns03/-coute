@@ -73,6 +73,7 @@ import com.example.R
 import com.example.domain.PlaybackStatus
 import com.example.domain.PlaybackUiState
 import com.example.domain.ReaderUiState
+import com.example.domain.ReadingTrackingState
 import com.example.domain.Sentence
 import com.example.domain.SourceLanguage
 import com.example.domain.TranslationDirection
@@ -164,6 +165,28 @@ fun ReaderScreen(
         playbackState.chapterIndex == state.activeChapterIndex &&
         playbackState.status != PlaybackStatus.IDLE
 
+    val effectiveTracking = remember(playbackState, isPlayingThisChapter, activeBookId, state.activeChapterIndex) {
+        val raw = playbackState.tracking
+        when {
+            raw.activeSentenceIndex >= 0 &&
+                (raw.bookId == null || raw.bookId == activeBookId) &&
+                raw.chapterIndex == state.activeChapterIndex -> raw
+            isPlayingThisChapter -> ReadingTrackingState(
+                sessionId = 1L,
+                bookId = activeBookId,
+                chapterIndex = state.activeChapterIndex,
+                sessionStartSentenceIndex = playbackState.sentenceIndex,
+                activeParagraphIndex = playbackState.paragraphIndex,
+                activeSentenceIndex = playbackState.sentenceIndex,
+                activeWordStartChar = playbackState.activeWordStartChar,
+                activeWordEndChar = playbackState.activeWordEndChar,
+                reachedWordEndCharInSentence = playbackState.activeWordEndChar.coerceAtLeast(0),
+                isActivelySpeaking = playbackState.status == PlaybackStatus.PLAYING
+            )
+            else -> ReadingTrackingState()
+        }
+    }
+    val isTrackingThisChapter = isPlayingThisChapter && effectiveTracking.activeSentenceIndex >= 0
     val activeSentenceIdx = if (isPlayingThisChapter) playbackState.sentenceIndex else -1
 
     val groupedParagraphs = remember(state.sentences) {
@@ -172,15 +195,19 @@ fun ReaderScreen(
 
     var isAutoFollowEnabled by remember { mutableStateOf(initialAutoFollowEnabled) }
     var leftActiveViewport by remember { mutableStateOf(false) }
-    var returnToAudioRequest by remember { mutableIntStateOf(0) }
+    var activeLineAnchor by remember(activeBookId, state.activeChapterIndex) {
+        mutableStateOf<ActiveReadingLineAnchor?>(null)
+    }
     val activeParagraphItemIndex = remember(groupedParagraphs, activeSentenceIdx) {
         if (activeSentenceIdx < 0) -1 else groupedParagraphs.indexOfFirst { (_, sentences) ->
             sentences.any { it.sentenceIndex == activeSentenceIdx }
         }
     }
+    val activeParagraphDomainIndex = groupedParagraphs.getOrNull(activeParagraphItemIndex)?.first ?: -1
 
     val topBarHeightPx = with(density) { 57.dp.toPx() }
     val topReservedPx = with(density) { 64.dp.toPx().toInt() }
+    val bottomReservedPx = with(density) { 48.dp.toPx().toInt() }
     var topBarOffsetPx by remember { mutableFloatStateOf(0f) }
     val isTopBarPinned = state.isSearchOpen || state.translationError != null || showLanguageDialog || isImmersive
 
@@ -249,11 +276,26 @@ fun ReaderScreen(
     LaunchedEffect(activeBookId, state.activeChapterIndex) {
         isAutoFollowEnabled = initialAutoFollowEnabled
         leftActiveViewport = false
-        returnToAudioRequest = 0
+        activeLineAnchor = null
         topBarOffsetPx = 0f
     }
 
-    LaunchedEffect(activeSentenceIdx, playbackState.status, isAutoFollowEnabled, activeParagraphItemIndex) {
+    LaunchedEffect(isPlayingThisChapter) {
+        if (!isPlayingThisChapter) {
+            activeLineAnchor = null
+        }
+    }
+
+    // Single coordinated auto-scroll driver: follows active spoken line smoothly during PLAYING
+    // and cancels immediately whenever status switches to PAUSED / IDLE or the user drags away.
+    LaunchedEffect(
+        activeSentenceIdx,
+        playbackState.status,
+        isAutoFollowEnabled,
+        activeParagraphItemIndex,
+        activeParagraphDomainIndex,
+        activeLineAnchor
+    ) {
         if (
             shouldAutoFollowPlayback(playbackState.status, isAutoFollowEnabled) &&
             activeParagraphItemIndex >= 0
@@ -265,13 +307,24 @@ fun ReaderScreen(
             } else {
                 val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeParagraphItemIndex }
                 if (itemInfo != null) {
-                    val adjustment = computeUpperThirdScrollAdjustmentPx(
+                    val lineAnchor = activeLineAnchor?.takeIf { it.paragraphIndex == activeParagraphDomainIndex }
+                    val adjustment = computeSmartAutoScrollAdjustmentPx(
                         itemOffsetPx = itemInfo.offset,
+                        lineTopInItemPx = lineAnchor?.lineTopInItemPx,
+                        lineBottomInItemPx = lineAnchor?.lineBottomInItemPx,
                         viewportHeightPx = layoutInfo.viewportSize.height,
-                        topReservedPx = topReservedPx
+                        topReservedPx = topReservedPx,
+                        bottomReservedPx = bottomReservedPx
                     )
-                    if (abs(adjustment) > 12) {
-                        listState.animateScrollBy(adjustment.toFloat())
+                    if (abs(adjustment) > 10) {
+                        val durationMs = computeSmartScrollDurationMs(
+                            scrollDistancePx = adjustment.toFloat(),
+                            playbackSpeed = playbackState.playbackSpeed
+                        )
+                        listState.animateScrollBy(
+                            value = adjustment.toFloat(),
+                            animationSpec = tween(durationMillis = durationMs)
+                        )
                     }
                 }
             }
@@ -336,11 +389,8 @@ fun ReaderScreen(
                                 isSelectedParagraph = selectedParagraphIndex == paragraphIndex,
                                 isLastParagraph = itemIdx == groupedParagraphs.lastIndex,
                                 activeSentenceIdx = activeSentenceIdx,
-                                activeWordStartChar = playbackState.activeWordStartChar,
-                                activeWordEndChar = playbackState.activeWordEndChar,
-                                playbackStatus = playbackState.status,
-                                isAutoFollowEnabled = isAutoFollowEnabled,
-                                returnToAudioRequest = returnToAudioRequest,
+                                trackingState = effectiveTracking,
+                                isTrackingThisChapter = isTrackingThisChapter,
                                 showInlineTranslations = settings.showInlineTranslations,
                                 isParagraphTranslating = isParagraphTranslating,
                                 cachedParagraphTranslation = cachedParagraphTranslation,
@@ -356,7 +406,12 @@ fun ReaderScreen(
                                     onPlayFromSentence(sentence)
                                 },
                                 onSaveParagraphVocab = onSaveParagraphVocab,
-                                onSaveSentenceVocab = onSaveSentenceVocab
+                                onSaveSentenceVocab = onSaveSentenceVocab,
+                                onActiveLinePositioned = { anchor ->
+                                    if (anchor.paragraphIndex == activeParagraphDomainIndex) {
+                                        activeLineAnchor = anchor
+                                    }
+                                }
                             )
                         }
                     }
@@ -481,7 +536,6 @@ fun ReaderScreen(
                     Surface(
                         onClick = {
                             val target = activeParagraphItemIndex
-                            returnToAudioRequest++
                             isAutoFollowEnabled = true
                             leftActiveViewport = false
                             if (target >= 0) {

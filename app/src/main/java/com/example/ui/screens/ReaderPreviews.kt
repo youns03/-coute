@@ -15,11 +15,13 @@ import com.example.domain.KokoroSpeechPolicy
 import com.example.domain.PlaybackStatus
 import com.example.domain.PlaybackUiState
 import com.example.domain.ReaderUiState
+import com.example.domain.ReadingTrackingState
 import com.example.domain.Sentence
 import com.example.domain.TranslationDirection
 import com.example.domain.TranslationManagerUiState
 import com.example.domain.TranslationPackStatus
 import com.example.domain.UserSettings
+import com.example.domain.WordTimingSource
 import com.example.ui.components.EcouteAtelierBackdrop
 import com.example.ui.theme.EcouteTheme
 
@@ -113,19 +115,35 @@ private object ReaderPreviewFixtures {
     )
 
     fun playback(isPlaying: Boolean): PlaybackUiState = if (isPlaying) {
+        val activeSentence = sampleSentences[1]
+        val wordStart = activeSentence.originalText.indexOf("voice")
+        val wordEnd = wordStart + "voice".length
         PlaybackUiState(
             status = PlaybackStatus.PLAYING,
             bookId = sampleBook.id,
             bookTitle = sampleBook.title,
             chapterIndex = 0,
             chapterTitle = sampleChapters.first().title,
-            sentenceIndex = 0,
-            paragraphIndex = 0,
+            sentenceIndex = activeSentence.sentenceIndex,
+            paragraphIndex = activeSentence.paragraphIndex,
             totalSentencesInChapter = 4,
-            currentSentenceText = sampleSentences.first().originalText,
-            activeWordStartChar = 15,
-            activeWordEndChar = 22,
-            activeLanguageCode = "en"
+            currentSentenceText = activeSentence.originalText,
+            activeWordStartChar = wordStart,
+            activeWordEndChar = wordEnd,
+            activeLanguageCode = "en",
+            tracking = ReadingTrackingState(
+                sessionId = 1L,
+                bookId = sampleBook.id,
+                chapterIndex = 0,
+                sessionStartSentenceIndex = 0,
+                activeParagraphIndex = activeSentence.paragraphIndex,
+                activeSentenceIndex = activeSentence.sentenceIndex,
+                activeWordStartChar = wordStart,
+                activeWordEndChar = wordEnd,
+                reachedWordEndCharInSentence = wordEnd,
+                timingSource = WordTimingSource.ENGINE_NATIVE,
+                isActivelySpeaking = true
+            )
         )
     } else {
         PlaybackUiState(status = PlaybackStatus.IDLE)

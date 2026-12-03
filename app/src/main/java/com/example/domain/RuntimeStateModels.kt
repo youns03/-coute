@@ -130,6 +130,26 @@ data class TranscriptionRuntimeState(
     val lifecyclePhase: EngineLifecyclePhase = EngineLifecyclePhase.UNLOADED
 )
 
+enum class WordTimingSource {
+    NONE,
+    ENGINE_NATIVE,
+    PROSODIC_FALLBACK
+}
+
+data class ReadingTrackingState(
+    val sessionId: Long = 0L,
+    val bookId: String? = null,
+    val chapterIndex: Int = 0,
+    val sessionStartSentenceIndex: Int = -1,
+    val activeParagraphIndex: Int = -1,
+    val activeSentenceIndex: Int = -1,
+    val activeWordStartChar: Int = -1,
+    val activeWordEndChar: Int = -1,
+    val reachedWordEndCharInSentence: Int = 0,
+    val timingSource: WordTimingSource = WordTimingSource.NONE,
+    val isActivelySpeaking: Boolean = false
+)
+
 enum class PlaybackStatus {
     IDLE,
     BUFFERING,
@@ -158,7 +178,8 @@ data class PlaybackUiState(
     val activeLanguageCode: String = "fr",
     val sleepTimerRemainingSec: Int = 0,
     val sleepTimerEndOfChapter: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val tracking: ReadingTrackingState = ReadingTrackingState()
 )
 
 data class BenchmarkLabUiState(
