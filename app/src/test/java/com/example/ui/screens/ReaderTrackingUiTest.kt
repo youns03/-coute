@@ -165,9 +165,10 @@ class ReaderTrackingUiTest {
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
 
-        // Let the stopped reader finish finite UI animations before Compose rule teardown.
-        composeRule.mainClock.autoAdvance = true
-        composeRule.waitForIdle()
+        // Keep the test clock deterministic through Compose rule teardown. The playback
+        // session is stopped and finite animations were advanced above; auto-advancing again
+        // can make Robolectric wait indefinitely on frame-driven Compose work.
+        composeRule.mainClock.autoAdvance = false
 
     }
 
@@ -324,8 +325,9 @@ class ReaderTrackingUiTest {
             playback = PlaybackUiState(status = PlaybackStatus.IDLE)
         }
         composeRule.mainClock.advanceTimeBy(1_000L)
-        composeRule.mainClock.autoAdvance = true
-        composeRule.waitForIdle()
+        // Playback is now IDLE. Leave the manual clock paused so teardown does not
+        // attempt to auto-advance any remaining frame-driven Compose work.
+        composeRule.mainClock.autoAdvance = false
 
     }
 }
