@@ -54,7 +54,7 @@ The app coordinates expensive local work with shared managers and task state to 
 
 ## Download
 
-The latest published version is **v1.0.4**. The main branch may contain newer work that has not yet been packaged into a release.
+The latest published version is listed on the [GitHub Releases page](https://github.com/youns03/-coute/releases/latest). The main branch may contain newer work that has not yet been packaged into a release.
 
 <div align="center">
 
@@ -128,6 +128,8 @@ The release workflow creates signed ABI-specific and universal APKs. Release sig
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
+
+Before creating a version tag, run **Android Release** manually from the `main` branch and provide the candidate tag (for example, `v1.0.6`). This preflight reruns unit tests, builds and verifies the signed ARM64 and universal APKs, checks the signing-certificate fingerprint against the latest published APK, and uploads the APKs as workflow artifacts without creating a Git tag or GitHub Release. Create and push the version tag only after that run succeeds.
 
 Keep the release keystore private and backed up. Never commit keystores, passwords, API keys, private documents, or model files.
 
