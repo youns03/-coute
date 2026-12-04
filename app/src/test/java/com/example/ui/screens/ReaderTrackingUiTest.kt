@@ -165,6 +165,10 @@ class ReaderTrackingUiTest {
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
 
+        // Let the stopped reader finish finite UI animations before Compose rule teardown.
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
     }
 
     @Test
@@ -314,6 +318,14 @@ class ReaderTrackingUiTest {
         }
         composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_return_to_audio_button").assertIsDisplayed()
+
+        // Stop playback before teardown so playback-driven UI work cannot keep the host busy.
+        composeRule.runOnUiThread {
+            playback = PlaybackUiState(status = PlaybackStatus.IDLE)
+        }
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
 
     }
 }
