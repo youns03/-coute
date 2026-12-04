@@ -85,11 +85,9 @@ class ReaderTrackingUiTest {
 
         // Playback contains live UI animation; drive Compose time explicitly instead of
         // requiring an endlessly animating screen to report itself idle to Robolectric.
-        var showReader by mutableStateOf(true)
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            if (showReader) {
-                EcouteTheme(darkTheme = false) {
+            EcouteTheme(darkTheme = false) {
                 ReaderScreen(
                     state = ReaderUiState(
                         book = book,
@@ -128,7 +126,6 @@ class ReaderTrackingUiTest {
                     isImmersive = true,
                     onToggleImmersive = {}
                 )
-                }
             }
         }
         composeRule.mainClock.advanceTimeBy(1_000L)
@@ -168,10 +165,9 @@ class ReaderTrackingUiTest {
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
 
-        // Unmount the screen before rule teardown so its playback/scroll effects are cancelled.
-        composeRule.runOnUiThread { showReader = false }
-        composeRule.mainClock.advanceTimeBy(1_000L)
-        composeRule.waitForIdle()
+        // Dispose the composition directly; waiting for idleness can never finish while
+        // playback-driven animations keep scheduling frames.
+        composeRule.disposeContent()
     }
 
     @Test
@@ -225,11 +221,9 @@ class ReaderTrackingUiTest {
         )
 
         // Keep the real playing UI, but advance Compose time explicitly for finite scrolls.
-        var showReader by mutableStateOf(true)
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            if (showReader) {
-                EcouteTheme(darkTheme = true) {
+            EcouteTheme(darkTheme = true) {
                 Box(modifier = Modifier.size(width = 360.dp, height = 520.dp)) {
                     ReaderScreen(
                         state = ReaderUiState(
@@ -269,7 +263,6 @@ class ReaderTrackingUiTest {
                         isImmersive = true,
                         onToggleImmersive = {}
                     )
-                }
                 }
             }
         }
@@ -325,9 +318,8 @@ class ReaderTrackingUiTest {
         composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_return_to_audio_button").assertIsDisplayed()
 
-        // Unmount the screen before rule teardown so its playback/scroll effects are cancelled.
-        composeRule.runOnUiThread { showReader = false }
-        composeRule.mainClock.advanceTimeBy(1_000L)
-        composeRule.waitForIdle()
+        // Dispose the composition directly; waiting for idleness can never finish while
+        // playback-driven animations keep scheduling frames.
+        composeRule.disposeContent()
     }
 }
