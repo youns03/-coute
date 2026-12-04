@@ -140,7 +140,7 @@ class ReaderTrackingUiTest {
             SemanticsMatcher.expectValue(CurrentHighlightedWordKey, "belle")
         ).assertExists()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 status = PlaybackStatus.PAUSED,
                 tracking = playback.tracking.copy(isActivelySpeaking = false)
@@ -157,7 +157,7 @@ class ReaderTrackingUiTest {
             SemanticsMatcher.expectValue(CurrentHighlightedWordKey, "belle")
         ).assertExists()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = PlaybackUiState(status = PlaybackStatus.IDLE)
         }
         composeRule.mainClock.advanceTimeBy(1_000L)
@@ -268,7 +268,7 @@ class ReaderTrackingUiTest {
         }
         composeRule.mainClock.advanceTimeBy(1_000L)
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 sentenceIndex = 7,
                 paragraphIndex = 7,
@@ -282,7 +282,7 @@ class ReaderTrackingUiTest {
         composeRule.mainClock.advanceTimeBy(3_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 status = PlaybackStatus.PAUSED,
                 sentenceIndex = 0,
@@ -298,7 +298,7 @@ class ReaderTrackingUiTest {
         composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 status = PlaybackStatus.PLAYING,
                 sentenceIndex = 7,
