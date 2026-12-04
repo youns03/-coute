@@ -41,15 +41,6 @@ class ReaderTrackingUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    @After
-    fun disposeReaderCompositionBeforeRobolectricTeardown() {
-        // Replace ReaderScreen content while the Compose test host is still active.
-        // This disposes its long-lived snapshotFlow and interaction collectors before
-        // the rule performs its final idle check.
-        composeRule.mainClock.autoAdvance = false
-        composeRule.setContent { }
-    }
-
     @Test
     fun `cumulative orange highlights stay on already read words freeze on pause and clear on stop`() {
         val book = Book(
@@ -175,10 +166,9 @@ class ReaderTrackingUiTest {
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
 
-        // Keep the test clock deterministic through Compose rule teardown. The playback
-        // session is stopped and finite animations were advanced above; auto-advancing again
-        // can make Robolectric wait indefinitely on frame-driven Compose work.
-        composeRule.mainClock.autoAdvance = false
+        // Playback is stopped and finite transitions have been advanced. Restore
+        // auto-advance so the Compose rule can finish any remaining finite UI transitions.
+        composeRule.mainClock.autoAdvance = true
 
     }
 
@@ -335,9 +325,8 @@ class ReaderTrackingUiTest {
             playback = PlaybackUiState(status = PlaybackStatus.IDLE)
         }
         composeRule.mainClock.advanceTimeBy(1_000L)
-        // Playback is now IDLE. Leave the manual clock paused so teardown does not
-        // attempt to auto-advance any remaining frame-driven Compose work.
-        composeRule.mainClock.autoAdvance = false
+        // Playback is now IDLE. Let the rule settle any remaining finite transitions.
+        composeRule.mainClock.autoAdvance = true
 
     }
 }
