@@ -32,11 +32,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-@LooperMode(LooperMode.Mode.PAUSED)
 class ReaderTrackingUiTest {
 
     @get:Rule
@@ -85,6 +83,9 @@ class ReaderTrackingUiTest {
             )
         )
 
+        // Playback contains live UI animation; drive Compose time explicitly instead of
+        // requiring an endlessly animating screen to report itself idle to Robolectric.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             EcouteTheme(darkTheme = false) {
                 ReaderScreen(
@@ -122,12 +123,12 @@ class ReaderTrackingUiTest {
                     onDownloadTranslationPack = {},
                     onDismissTranslationError = {},
                     onOpenFullPlayer = {},
-                    // This test targets reading state, not the audio bar's infinite waveform animation.
-                    isImmersive = true,
+                    isImmersive = false,
                     onToggleImmersive = {}
                 )
             }
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
 
         composeRule.onNode(
             SemanticsMatcher.expectValue(
@@ -145,6 +146,7 @@ class ReaderTrackingUiTest {
                 tracking = playback.tracking.copy(isActivelySpeaking = false)
             )
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNode(
             SemanticsMatcher.expectValue(
                 ReadHighlightedWordsKey,
@@ -158,6 +160,7 @@ class ReaderTrackingUiTest {
         composeRule.runOnIdle {
             playback = PlaybackUiState(status = PlaybackStatus.IDLE)
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
         val p0Node = composeRule.onNodeWithTag("reader_paragraph_text_0").fetchSemanticsNode()
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
@@ -213,6 +216,8 @@ class ReaderTrackingUiTest {
             )
         )
 
+        // Keep the real playing UI, but advance Compose time explicitly for finite scrolls.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             EcouteTheme(darkTheme = true) {
                 Box(modifier = Modifier.size(width = 360.dp, height = 520.dp)) {
@@ -251,13 +256,13 @@ class ReaderTrackingUiTest {
                         onDownloadTranslationPack = {},
                         onDismissTranslationError = {},
                         onOpenFullPlayer = {},
-                        // Keep the auto-follow test independent of the audio bar's infinite waveform animation.
-                        isImmersive = true,
+                        isImmersive = false,
                         onToggleImmersive = {}
                     )
                 }
             }
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
 
         composeRule.runOnIdle {
             playback = playback.copy(
@@ -270,7 +275,7 @@ class ReaderTrackingUiTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(3_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
         composeRule.runOnIdle {
@@ -286,7 +291,7 @@ class ReaderTrackingUiTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
         composeRule.runOnIdle {
@@ -302,11 +307,11 @@ class ReaderTrackingUiTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").performTouchInput {
             swipeDown(startY = top, endY = bottom + 220f, durationMillis = 180L)
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_return_to_audio_button").assertIsDisplayed()
     }
 }
