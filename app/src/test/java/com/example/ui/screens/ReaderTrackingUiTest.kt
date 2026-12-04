@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.view.View
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -11,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -41,16 +39,15 @@ import org.robolectric.annotation.Config
 class ReaderTrackingUiTest {
 
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createComposeRule()
 
     @After
     fun disposeReaderCompositionBeforeRobolectricTeardown() {
-        // ReaderScreen owns long-lived snapshotFlow / interaction collectors. Detach the
-        // Compose host while the Activity is still alive so those effects are cancelled
-        // before Robolectric's Compose idling strategy performs its final idle check.
-        composeRule.runOnUiThread {
-            composeRule.activity.setContentView(View(composeRule.activity))
-        }
+        // Replace ReaderScreen content while the Compose test host is still active.
+        // This disposes its long-lived snapshotFlow and interaction collectors before
+        // the rule performs its final idle check.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { }
     }
 
     @Test
