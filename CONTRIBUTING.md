@@ -17,6 +17,10 @@ Thank you for helping improve Écoute. The project is actively evolving, so focu
 
 Create a local debug keystore if needed (see the README). Do not commit it.
 
+## Testing lessons learned
+
+Before changing Compose UI tests or release workflows, review [docs/TESTING_LESSONS_LEARNED.md](docs/TESTING_LESSONS_LEARNED.md). Add a dated, evidence-based entry when CI exposes a non-obvious failure or an attempted fix does not work. Record the exact run and commit, and clearly separate confirmed causes from hypotheses.
+
 ## Before submitting
 
 Run the checks relevant to your change:

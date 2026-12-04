@@ -25,9 +25,9 @@ import com.example.domain.TranslationManagerUiState
 import com.example.domain.UserSettings
 import com.example.domain.WordTimingSource
 import com.example.ui.theme.EcouteTheme
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,30 +40,6 @@ class ReaderTrackingUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
-
-    @Test
-    fun `prepared paragraph text keeps normal font weight with zero underline or size overrides`() {
-        val sentences = listOf(
-            Sentence(
-                id = 1L,
-                bookId = "b1",
-                chapterIndex = 0,
-                sentenceIndex = 0,
-                paragraphIndex = 0,
-                originalText = "Quiet morning light fills the study room.",
-                spokenText = "Quiet morning light fills the study room."
-            )
-        )
-        val prepared = buildPreparedParagraphText(sentences)
-        assertTrue(
-            "Text must not embed SpanStyle size/weight/underline overrides that could alter layout metrics",
-            prepared.annotatedString.spanStyles.isEmpty()
-        )
-        assertEquals(
-            listOf("Quiet", "morning", "light", "fills", "the", "study", "room"),
-            prepared.words.map { it.word }
-        )
-    }
 
     @Test
     fun `cumulative orange highlights stay on already read words freeze on pause and clear on stop`() {
@@ -108,6 +84,9 @@ class ReaderTrackingUiTest {
             )
         )
 
+        // Playback contains live UI animation; drive Compose time explicitly instead of
+        // requiring an endlessly animating screen to report itself idle to Robolectric.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             EcouteTheme(darkTheme = false) {
                 ReaderScreen(
@@ -145,11 +124,12 @@ class ReaderTrackingUiTest {
                     onDownloadTranslationPack = {},
                     onDismissTranslationError = {},
                     onOpenFullPlayer = {},
-                    isImmersive = false,
+                    isImmersive = true,
                     onToggleImmersive = {}
                 )
             }
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
 
         composeRule.onNode(
             SemanticsMatcher.expectValue(
@@ -161,12 +141,13 @@ class ReaderTrackingUiTest {
             SemanticsMatcher.expectValue(CurrentHighlightedWordKey, "belle")
         ).assertExists()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 status = PlaybackStatus.PAUSED,
                 tracking = playback.tracking.copy(isActivelySpeaking = false)
             )
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNode(
             SemanticsMatcher.expectValue(
                 ReadHighlightedWordsKey,
@@ -177,12 +158,18 @@ class ReaderTrackingUiTest {
             SemanticsMatcher.expectValue(CurrentHighlightedWordKey, "belle")
         ).assertExists()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = PlaybackUiState(status = PlaybackStatus.IDLE)
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
         val p0Node = composeRule.onNodeWithTag("reader_paragraph_text_0").fetchSemanticsNode()
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
+
+        // Playback is stopped and finite transitions have been advanced. Restore
+        // auto-advance so the Compose rule can finish any remaining finite UI transitions.
+        composeRule.mainClock.autoAdvance = true
+
     }
 
     @Test
@@ -235,6 +222,8 @@ class ReaderTrackingUiTest {
             )
         )
 
+        // Keep the real playing UI, but advance Compose time explicitly for finite scrolls.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             EcouteTheme(darkTheme = true) {
                 Box(modifier = Modifier.size(width = 360.dp, height = 520.dp)) {
@@ -273,14 +262,15 @@ class ReaderTrackingUiTest {
                         onDownloadTranslationPack = {},
                         onDismissTranslationError = {},
                         onOpenFullPlayer = {},
-                        isImmersive = false,
+                        isImmersive = true,
                         onToggleImmersive = {}
                     )
                 }
             }
         }
+        composeRule.mainClock.advanceTimeBy(1_000L)
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 sentenceIndex = 7,
                 paragraphIndex = 7,
@@ -291,10 +281,10 @@ class ReaderTrackingUiTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(3_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 status = PlaybackStatus.PAUSED,
                 sentenceIndex = 0,
@@ -307,10 +297,10 @@ class ReaderTrackingUiTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
-        composeRule.runOnIdle {
+        composeRule.runOnUiThread {
             playback = playback.copy(
                 status = PlaybackStatus.PLAYING,
                 sentenceIndex = 7,
@@ -323,11 +313,20 @@ class ReaderTrackingUiTest {
                 )
             )
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_paragraph_text_7").performTouchInput {
             swipeDown(startY = top, endY = bottom + 220f, durationMillis = 180L)
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_return_to_audio_button").assertIsDisplayed()
+
+        // Stop playback before teardown so playback-driven UI work cannot keep the host busy.
+        composeRule.runOnUiThread {
+            playback = PlaybackUiState(status = PlaybackStatus.IDLE)
+        }
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        // Playback is now IDLE. Let the rule settle any remaining finite transitions.
+        composeRule.mainClock.autoAdvance = true
+
     }
 }

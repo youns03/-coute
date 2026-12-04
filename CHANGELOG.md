@@ -4,7 +4,10 @@ Notable changes to Écoute are documented here. This file tracks repository chan
 
 ## Unreleased — main
 
-_No unreleased changes yet._
+- Replace the launcher icon with the classic editorial É mark across adaptive and legacy Android resources.
+- Keep the reader tracking and auto-follow regression assertions while isolating Compose's continuous audio-wave animation from UI-test idling.
+- Move the paragraph-preparation checks into a plain JVM unit test, separate from the Compose UI test rule.
+- Add a signed-release preflight on `main` that validates APK signatures and signing-certificate continuity before a version tag is created.
 
 ## v1.0.5 — 2026-11-30
 

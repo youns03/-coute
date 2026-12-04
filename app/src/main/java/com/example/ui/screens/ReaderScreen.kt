@@ -86,6 +86,7 @@ import com.example.ui.theme.UiSansFamily
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun ReaderScreen(
@@ -294,7 +295,9 @@ fun ReaderScreen(
         isAutoFollowEnabled,
         activeParagraphItemIndex,
         activeParagraphDomainIndex,
-        activeLineAnchor
+        activeLineAnchor?.lineIndex,
+        activeLineAnchor?.lineTopInItemPx?.roundToInt(),
+        activeLineAnchor?.lineBottomInItemPx?.roundToInt()
     ) {
         if (
             shouldAutoFollowPlayback(playbackState.status, isAutoFollowEnabled) &&
@@ -409,7 +412,16 @@ fun ReaderScreen(
                                 onSaveSentenceVocab = onSaveSentenceVocab,
                                 onActiveLinePositioned = { anchor ->
                                     if (anchor.paragraphIndex == activeParagraphDomainIndex) {
-                                        activeLineAnchor = anchor
+                                        val previous = activeLineAnchor
+                                        val anchorChanged =
+                                            previous == null ||
+                                                previous.paragraphIndex != anchor.paragraphIndex ||
+                                                previous.lineIndex != anchor.lineIndex ||
+                                                previous.lineTopInItemPx.roundToInt() != anchor.lineTopInItemPx.roundToInt() ||
+                                                previous.lineBottomInItemPx.roundToInt() != anchor.lineBottomInItemPx.roundToInt()
+                                        if (anchorChanged) {
+                                            activeLineAnchor = anchor
+                                        }
                                     }
                                 }
                             )
