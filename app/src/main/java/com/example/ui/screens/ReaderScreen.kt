@@ -412,7 +412,16 @@ fun ReaderScreen(
                                 onSaveSentenceVocab = onSaveSentenceVocab,
                                 onActiveLinePositioned = { anchor ->
                                     if (anchor.paragraphIndex == activeParagraphDomainIndex) {
-                                        activeLineAnchor = anchor
+                                        val previous = activeLineAnchor
+                                        val anchorChanged =
+                                            previous == null ||
+                                                previous.paragraphIndex != anchor.paragraphIndex ||
+                                                previous.lineIndex != anchor.lineIndex ||
+                                                previous.lineTopInItemPx.roundToInt() != anchor.lineTopInItemPx.roundToInt() ||
+                                                previous.lineBottomInItemPx.roundToInt() != anchor.lineBottomInItemPx.roundToInt()
+                                        if (anchorChanged) {
+                                            activeLineAnchor = anchor
+                                        }
                                     }
                                 }
                             )
