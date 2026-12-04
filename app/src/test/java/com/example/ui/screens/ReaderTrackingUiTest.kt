@@ -123,7 +123,7 @@ class ReaderTrackingUiTest {
                     onDownloadTranslationPack = {},
                     onDismissTranslationError = {},
                     onOpenFullPlayer = {},
-                    isImmersive = false,
+                    isImmersive = true,
                     onToggleImmersive = {}
                 )
             }
@@ -256,7 +256,7 @@ class ReaderTrackingUiTest {
                         onDownloadTranslationPack = {},
                         onDismissTranslationError = {},
                         onOpenFullPlayer = {},
-                        isImmersive = false,
+                        isImmersive = true,
                         onToggleImmersive = {}
                     )
                 }
