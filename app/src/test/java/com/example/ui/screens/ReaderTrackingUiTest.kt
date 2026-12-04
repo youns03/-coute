@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import com.example.domain.TranslationManagerUiState
 import com.example.domain.UserSettings
 import com.example.domain.WordTimingSource
 import com.example.ui.theme.EcouteTheme
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -39,6 +41,16 @@ class ReaderTrackingUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @After
+    fun disposeReaderCompositionBeforeRobolectricTeardown() {
+        // ReaderScreen owns long-lived snapshotFlow / interaction collectors. Detach the
+        // Compose host while the Activity is still alive so those effects are cancelled
+        // before Robolectric's Compose idling strategy performs its final idle check.
+        composeRule.runOnUiThread {
+            composeRule.activity.setContentView(View(composeRule.activity))
+        }
+    }
 
     @Test
     fun `cumulative orange highlights stay on already read words freeze on pause and clear on stop`() {
