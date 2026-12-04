@@ -165,9 +165,6 @@ class ReaderTrackingUiTest {
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
 
-        // Dispose the composition directly; waiting for idleness can never finish while
-        // playback-driven animations keep scheduling frames.
-        composeRule.disposeContent()
     }
 
     @Test
@@ -318,8 +315,5 @@ class ReaderTrackingUiTest {
         composeRule.mainClock.advanceTimeBy(1_000L)
         composeRule.onNodeWithTag("reader_return_to_audio_button").assertIsDisplayed()
 
-        // Dispose the composition directly; waiting for idleness can never finish while
-        // playback-driven animations keep scheduling frames.
-        composeRule.disposeContent()
     }
 }
