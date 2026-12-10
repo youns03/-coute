@@ -6,6 +6,22 @@ Notable changes to Écoute are documented here. This file tracks repository chan
 
 _No unreleased changes yet._
 
+## v1.0.6 — 2026-12-10
+
+### Reading and synchronized listening
+- Add word-level reading progress with persistent highlights for already-read words.
+- Improve speech-to-text alignment for French preprocessing, abbreviations, numbers, and punctuation.
+- Add line-aware smooth auto-follow through long paragraphs, while respecting manual scrolling and pause state.
+- Refine paragraph presentation and reader translation interactions.
+
+### Speech and local runtime
+- Refine Kokoro speech policy and playback coordination.
+- Improve playback lifecycle handling and model-management feedback while retaining the existing local engines and downloadable model workflow.
+
+### Interface
+- Adopt the classic editorial É launcher mark, including adaptive monochrome and legacy launcher resources.
+- Keep the existing Écoute visual identity and offline-first architecture.
+
 ## v1.0.5 — 2026-11-30
 
 ### Unified local runtime
