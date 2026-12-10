@@ -38,7 +38,6 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -172,7 +171,6 @@ internal fun ReaderParagraphItem(
     val translationFontSp = (effectiveOriginalFontSp - 3f).coerceIn(15f, 26f)
 
     var itemRootCoords: LayoutCoordinates? = remember(paragraphIndex) { null }
-    var textTopInItemPx by remember(paragraphIndex) { mutableFloatStateOf(0f) }
 
     val innerBody: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -236,41 +234,6 @@ internal fun ReaderParagraphItem(
                 buildPreparedParagraphText(paragraphSentences)
             }
 
-            // Report the active line after composition, never from the text measurement callback.
-            // The layout itself stays in a non-snapshot holder to avoid measure/recompose feedback.
-            LaunchedEffect(
-                isActiveParagraph,
-                activeSentenceIdx,
-                trackingState.activeWordStartChar,
-                textTopInItemPx,
-                prepared
-            ) {
-                if (!isActiveParagraph) return@LaunchedEffect
-                val layout = paragraphTextLayout[0] ?: return@LaunchedEffect
-                val textLen = prepared.annotatedString.length
-                if (textLen <= 0 || layout.lineCount <= 0) return@LaunchedEffect
-
-                val sentenceSpan = prepared.sentences.firstOrNull { it.sentenceIndex == activeSentenceIdx }
-                val rawAnchorChar = when {
-                    sentenceSpan != null &&
-                        trackingState.activeSentenceIndex == activeSentenceIdx &&
-                        trackingState.activeWordStartChar >= 0 ->
-                        sentenceSpan.startInParagraph + trackingState.activeWordStartChar
-                    sentenceSpan != null -> sentenceSpan.startInParagraph
-                    else -> 0
-                }
-                val safeChar = rawAnchorChar.coerceIn(0, textLen - 1)
-                val lineIndex = layout.getLineForOffset(safeChar)
-                onActiveLinePositioned(
-                    ActiveReadingLineAnchor(
-                        paragraphIndex = paragraphIndex,
-                        lineIndex = lineIndex,
-                        lineTopInItemPx = textTopInItemPx + layout.getLineTop(lineIndex),
-                        lineBottomInItemPx = textTopInItemPx + layout.getLineBottom(lineIndex)
-                    )
-                )
-            }
-
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (isArabicParagraph) LayoutDirection.Rtl else LayoutDirection.Ltr
             ) {
@@ -327,10 +290,34 @@ internal fun ReaderParagraphItem(
                         .fillMaxWidth()
                         .onGloballyPositioned { coords ->
                             val root = itemRootCoords
-                            if (root != null && root.isAttached && coords.isAttached) {
-                                val topInItem = root.localPositionOf(coords, Offset.Zero).y
-                                if (abs(topInItem - textTopInItemPx) > 0.5f) {
-                                    textTopInItemPx = topInItem
+                            val layout = paragraphTextLayout[0]
+                            if (isActiveParagraph && root != null && root.isAttached &&
+                                coords.isAttached && layout != null && layout.lineCount > 0
+                            ) {
+                                val textLen = prepared.annotatedString.length
+                                if (textLen > 0) {
+                                    val sentenceSpan = prepared.sentences.firstOrNull {
+                                        it.sentenceIndex == activeSentenceIdx
+                                    }
+                                    val rawAnchorChar = when {
+                                        sentenceSpan != null &&
+                                            trackingState.activeSentenceIndex == activeSentenceIdx &&
+                                            trackingState.activeWordStartChar >= 0 ->
+                                            sentenceSpan.startInParagraph + trackingState.activeWordStartChar
+                                        sentenceSpan != null -> sentenceSpan.startInParagraph
+                                        else -> 0
+                                    }
+                                    val safeChar = rawAnchorChar.coerceIn(0, textLen - 1)
+                                    val lineIndex = layout.getLineForOffset(safeChar)
+                                    val textTopInItemPx = root.localPositionOf(coords, Offset.Zero).y
+                                    onActiveLinePositioned(
+                                        ActiveReadingLineAnchor(
+                                            paragraphIndex = paragraphIndex,
+                                            lineIndex = lineIndex,
+                                            lineTopInItemPx = textTopInItemPx + layout.getLineTop(lineIndex),
+                                            lineBottomInItemPx = textTopInItemPx + layout.getLineBottom(lineIndex)
+                                        )
+                                    )
                                 }
                             }
                         }
