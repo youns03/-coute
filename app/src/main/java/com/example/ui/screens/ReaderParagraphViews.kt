@@ -38,6 +38,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -235,10 +236,19 @@ internal fun ReaderParagraphItem(
                 buildPreparedParagraphText(paragraphSentences)
             }
 
-            fun reportActiveLine(layout: TextLayoutResult, topInItemPx: Float = textTopInItemPx) {
-                if (!isActiveParagraph) return
+            // Report the active line after composition, never from the text measurement callback.
+            // The layout itself stays in a non-snapshot holder to avoid measure/recompose feedback.
+            LaunchedEffect(
+                isActiveParagraph,
+                activeSentenceIdx,
+                trackingState.activeWordStartChar,
+                textTopInItemPx,
+                prepared
+            ) {
+                if (!isActiveParagraph) return@LaunchedEffect
+                val layout = paragraphTextLayout[0] ?: return@LaunchedEffect
                 val textLen = prepared.annotatedString.length
-                if (textLen <= 0 || layout.lineCount <= 0) return
+                if (textLen <= 0 || layout.lineCount <= 0) return@LaunchedEffect
 
                 val sentenceSpan = prepared.sentences.firstOrNull { it.sentenceIndex == activeSentenceIdx }
                 val rawAnchorChar = when {
@@ -255,8 +265,8 @@ internal fun ReaderParagraphItem(
                     ActiveReadingLineAnchor(
                         paragraphIndex = paragraphIndex,
                         lineIndex = lineIndex,
-                        lineTopInItemPx = topInItemPx + layout.getLineTop(lineIndex),
-                        lineBottomInItemPx = topInItemPx + layout.getLineBottom(lineIndex)
+                        lineTopInItemPx = textTopInItemPx + layout.getLineTop(lineIndex),
+                        lineBottomInItemPx = textTopInItemPx + layout.getLineBottom(lineIndex)
                     )
                 )
             }
@@ -304,7 +314,6 @@ internal fun ReaderParagraphItem(
                     text = prepared.annotatedString,
                     onTextLayout = { layout ->
                         paragraphTextLayout[0] = layout
-                        reportActiveLine(layout)
                     },
                     style = TextStyle(
                         fontFamily = if (isArabicParagraph) ArabicSansFamily else FrenchSerifFamily,
@@ -322,7 +331,6 @@ internal fun ReaderParagraphItem(
                                 val topInItem = root.localPositionOf(coords, Offset.Zero).y
                                 if (abs(topInItem - textTopInItemPx) > 0.5f) {
                                     textTopInItemPx = topInItem
-                                    paragraphTextLayout[0]?.let { reportActiveLine(it, topInItem) }
                                 }
                             }
                         }
