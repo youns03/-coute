@@ -408,7 +408,7 @@ fun ReaderScreen(
                                 onSaveParagraphVocab = onSaveParagraphVocab,
                                 onSaveSentenceVocab = onSaveSentenceVocab,
                                 onActiveLinePositioned = { anchor ->
-                                    if (anchor.paragraphIndex == activeParagraphDomainIndex) {
+                                    if (anchor.paragraphIndex == activeParagraphDomainIndex && anchor != activeLineAnchor) {
                                         activeLineAnchor = anchor
                                     }
                                 }
