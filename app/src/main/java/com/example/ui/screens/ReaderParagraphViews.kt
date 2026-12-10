@@ -124,6 +124,22 @@ internal data class PreparedParagraphText(
     val words: List<ParagraphWordSpan>
 )
 
+private fun hasSameTextLayoutGeometry(
+    previous: TextLayoutResult?,
+    current: TextLayoutResult
+): Boolean {
+    if (previous == null || previous.layoutInput != current.layoutInput ||
+        previous.size != current.size || previous.lineCount != current.lineCount
+    ) return false
+
+    return (0 until current.lineCount).all { line ->
+        abs(previous.getLineTop(line) - current.getLineTop(line)) < 0.01f &&
+            abs(previous.getLineBottom(line) - current.getLineBottom(line)) < 0.01f &&
+            abs(previous.getLineLeft(line) - current.getLineLeft(line)) < 0.01f &&
+            abs(previous.getLineRight(line) - current.getLineRight(line)) < 0.01f
+    }
+}
+
 internal val ReadHighlightedWordsKey = SemanticsPropertyKey<List<String>>("ReadHighlightedWords")
 internal val CurrentHighlightedWordKey = SemanticsPropertyKey<String?>("CurrentHighlightedWord")
 
@@ -309,7 +325,14 @@ internal fun ReaderParagraphItem(
 
                 Text(
                     text = prepared.annotatedString,
-                    onTextLayout = { paragraphTextLayout = it },
+                    onTextLayout = { layout ->
+                        // Text can report the same layout again after any recomposition. Avoid
+                        // writing a fresh TextLayoutResult into snapshot state unless its actual
+                        // geometry changed; otherwise Compose repeatedly remeasures this item.
+                        if (!hasSameTextLayoutGeometry(paragraphTextLayout, layout)) {
+                            paragraphTextLayout = layout
+                        }
+                    },
                     style = TextStyle(
                         fontFamily = if (isArabicParagraph) ArabicSansFamily else FrenchSerifFamily,
                         fontWeight = FontWeight.Normal,
