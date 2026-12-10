@@ -250,25 +250,20 @@ internal fun ReaderParagraphItem(
                     paragraphSentences.joinToString(" ") { it.originalText }
                 )
             }
-            var paragraphTextLayout by remember(paragraphIndex) { mutableStateOf<TextLayoutResult?>(null) }
+            // Keep the latest layout outside snapshot state. TextLayoutResult is produced by
+            // measurement; publishing it as Compose state causes a measure/recompose feedback loop.
+            val paragraphTextLayout = remember(paragraphIndex) {
+                arrayOfNulls<TextLayoutResult>(1)
+            }
 
             val prepared = remember(paragraphSentences) {
                 buildPreparedParagraphText(paragraphSentences)
             }
 
-            // Report exact line coordinates of the active spoken word to the single scroll coordinator.
-            LaunchedEffect(
-                isActiveParagraph,
-                activeSentenceIdx,
-                trackingState.activeWordStartChar,
-                paragraphTextLayout,
-                textTopInItemPx,
-                prepared
-            ) {
-                if (!isActiveParagraph) return@LaunchedEffect
-                val layout = paragraphTextLayout ?: return@LaunchedEffect
+            fun reportActiveLine(layout: TextLayoutResult) {
+                if (!isActiveParagraph) return
                 val textLen = prepared.annotatedString.length
-                if (textLen <= 0 || layout.lineCount <= 0) return@LaunchedEffect
+                if (textLen <= 0 || layout.lineCount <= 0) return
 
                 val sentenceSpan = prepared.sentences.firstOrNull { it.sentenceIndex == activeSentenceIdx }
                 val rawAnchorChar = when {
@@ -281,7 +276,6 @@ internal fun ReaderParagraphItem(
                 }
                 val safeChar = rawAnchorChar.coerceIn(0, textLen - 1)
                 val lineIndex = layout.getLineForOffset(safeChar)
-
                 onActiveLinePositioned(
                     ActiveReadingLineAnchor(
                         paragraphIndex = paragraphIndex,
@@ -334,12 +328,8 @@ internal fun ReaderParagraphItem(
                 Text(
                     text = prepared.annotatedString,
                     onTextLayout = { layout ->
-                        // Text can report the same layout again after any recomposition. Avoid
-                        // writing a fresh TextLayoutResult into snapshot state unless its actual
-                        // geometry changed; otherwise Compose repeatedly remeasures this item.
-                        if (!hasSameTextLayoutGeometry(paragraphTextLayout, layout)) {
-                            paragraphTextLayout = layout
-                        }
+                        paragraphTextLayout[0] = layout
+                        reportActiveLine(layout)
                     },
                     style = TextStyle(
                         fontFamily = if (isArabicParagraph) ArabicSansFamily else FrenchSerifFamily,
@@ -361,7 +351,7 @@ internal fun ReaderParagraphItem(
                             }
                         }
                         .drawBehind {
-                            val layout = paragraphTextLayout ?: return@drawBehind
+                            val layout = paragraphTextLayout[0] ?: return@drawBehind
                             if (highlightedWordStates.isEmpty() || layout.layoutInput.text.isEmpty()) {
                                 return@drawBehind
                             }
@@ -398,7 +388,7 @@ internal fun ReaderParagraphItem(
                         .pointerInput(prepared, paragraphSentences, currentSentence, isArabicParagraph) {
                             detectTapGestures { pos ->
                                 onSelectParagraph(paragraphIndex)
-                                val layout = paragraphTextLayout ?: return@detectTapGestures
+                                val layout = paragraphTextLayout[0] ?: return@detectTapGestures
                                 val offset = layout.getOffsetForPosition(pos)
                                 val word = prepared.annotatedString.getStringAnnotations("WORD", offset, offset).firstOrNull()
                                 val sentenceTag = prepared.annotatedString.getStringAnnotations("SENTENCE", offset, offset).firstOrNull()
