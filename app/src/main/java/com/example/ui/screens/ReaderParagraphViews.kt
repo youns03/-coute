@@ -128,8 +128,16 @@ private fun hasSameTextLayoutGeometry(
     previous: TextLayoutResult?,
     current: TextLayoutResult
 ): Boolean {
-    if (previous == null || previous.layoutInput != current.layoutInput ||
-        previous.size != current.size || previous.lineCount != current.lineCount
+    if (previous == null ||
+        previous.layoutInput.text != current.layoutInput.text ||
+        previous.layoutInput.style != current.layoutInput.style ||
+        previous.layoutInput.placeholders != current.layoutInput.placeholders ||
+        previous.layoutInput.constraints != current.layoutInput.constraints ||
+        previous.layoutInput.maxLines != current.layoutInput.maxLines ||
+        previous.layoutInput.softWrap != current.layoutInput.softWrap ||
+        previous.layoutInput.overflow != current.layoutInput.overflow ||
+        previous.size != current.size ||
+        previous.lineCount != current.lineCount
     ) return false
 
     return (0 until current.lineCount).all { line ->
