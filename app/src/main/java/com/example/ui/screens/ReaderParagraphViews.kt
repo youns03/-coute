@@ -38,7 +38,6 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -123,30 +122,6 @@ internal data class PreparedParagraphText(
     val sentences: List<ParagraphSentenceSpan>,
     val words: List<ParagraphWordSpan>
 )
-
-private fun hasSameTextLayoutGeometry(
-    previous: TextLayoutResult?,
-    current: TextLayoutResult
-): Boolean {
-    if (previous == null ||
-        previous.layoutInput.text != current.layoutInput.text ||
-        previous.layoutInput.style != current.layoutInput.style ||
-        previous.layoutInput.placeholders != current.layoutInput.placeholders ||
-        previous.layoutInput.constraints != current.layoutInput.constraints ||
-        previous.layoutInput.maxLines != current.layoutInput.maxLines ||
-        previous.layoutInput.softWrap != current.layoutInput.softWrap ||
-        previous.layoutInput.overflow != current.layoutInput.overflow ||
-        previous.size != current.size ||
-        previous.lineCount != current.lineCount
-    ) return false
-
-    return (0 until current.lineCount).all { line ->
-        abs(previous.getLineTop(line) - current.getLineTop(line)) < 0.01f &&
-            abs(previous.getLineBottom(line) - current.getLineBottom(line)) < 0.01f &&
-            abs(previous.getLineLeft(line) - current.getLineLeft(line)) < 0.01f &&
-            abs(previous.getLineRight(line) - current.getLineRight(line)) < 0.01f
-    }
-}
 
 internal val ReadHighlightedWordsKey = SemanticsPropertyKey<List<String>>("ReadHighlightedWords")
 internal val CurrentHighlightedWordKey = SemanticsPropertyKey<String?>("CurrentHighlightedWord")
@@ -260,7 +235,7 @@ internal fun ReaderParagraphItem(
                 buildPreparedParagraphText(paragraphSentences)
             }
 
-            fun reportActiveLine(layout: TextLayoutResult) {
+            fun reportActiveLine(layout: TextLayoutResult, topInItemPx: Float = textTopInItemPx) {
                 if (!isActiveParagraph) return
                 val textLen = prepared.annotatedString.length
                 if (textLen <= 0 || layout.lineCount <= 0) return
@@ -280,8 +255,8 @@ internal fun ReaderParagraphItem(
                     ActiveReadingLineAnchor(
                         paragraphIndex = paragraphIndex,
                         lineIndex = lineIndex,
-                        lineTopInItemPx = textTopInItemPx + layout.getLineTop(lineIndex),
-                        lineBottomInItemPx = textTopInItemPx + layout.getLineBottom(lineIndex)
+                        lineTopInItemPx = topInItemPx + layout.getLineTop(lineIndex),
+                        lineBottomInItemPx = topInItemPx + layout.getLineBottom(lineIndex)
                     )
                 )
             }
@@ -347,6 +322,7 @@ internal fun ReaderParagraphItem(
                                 val topInItem = root.localPositionOf(coords, Offset.Zero).y
                                 if (abs(topInItem - textTopInItemPx) > 0.5f) {
                                     textTopInItemPx = topInItem
+                                    paragraphTextLayout[0]?.let { reportActiveLine(it, topInItem) }
                                 }
                             }
                         }
