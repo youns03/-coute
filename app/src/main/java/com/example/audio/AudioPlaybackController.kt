@@ -1267,6 +1267,10 @@ class AudioPlaybackController internal constructor(
             timelineRef.set(timeline)
         }
 
+        // The writer, drain loop, and periodic ticker may call this concurrently.
+        // Serialize the full read-resolve-publish sequence so a stale playback-head sample
+        // cannot publish an earlier word after a newer sample has already advanced the UI.
+        @Synchronized
         fun syncNow(sessionId: Long, track: AudioTrackHandle, sampleRate: Int) {
             if (!isSessionValid(sessionId) || sampleRate <= 0) return
             val timeline = timelineRef.get()
