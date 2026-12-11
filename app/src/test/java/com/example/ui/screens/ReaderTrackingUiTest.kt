@@ -29,7 +29,6 @@ import com.example.domain.WordTimingSource
 import com.example.ui.theme.EcouteTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,13 +41,6 @@ class ReaderTrackingUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
-
-    @Before
-    fun disableAutomaticClockAdvancement() {
-        // Reader playback includes an intentional infinite acoustic-wave animation.
-        // Keep Espresso idle deterministic and advance animation/scroll time explicitly per test.
-        composeRule.mainClock.autoAdvance = false
-    }
 
     @Test
     fun `cumulative orange highlights stay on already read words freeze on pause and clear on stop`() {
