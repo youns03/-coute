@@ -38,6 +38,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
+// CI repeat: verify the Robolectric main-looper cleanup is stable across runs.
 class ReaderTrackingUiTest {
 
     @get:Rule
