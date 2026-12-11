@@ -46,22 +46,24 @@ import org.robolectric.util.ReflectionHelpers
 class ReaderTrackingUiTest {
 
     private val logComposeMainDispatchFlagsRule = TestRule { base, description ->
-        org.junit.runners.model.Statement {
-            val mainContext = AndroidUiDispatcher.Main
-            val dispatcher = mainContext[ContinuationInterceptor] as? AndroidUiDispatcher
-                ?: error("Compose Main context has no AndroidUiDispatcher")
-            val scheduledTrampolineDispatch =
-                ReflectionHelpers.getField<Boolean>(dispatcher, "scheduledTrampolineDispatch")
-            val scheduledFrameDispatch =
-                ReflectionHelpers.getField<Boolean>(dispatcher, "scheduledFrameDispatch")
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                val mainContext = AndroidUiDispatcher.Main
+                val dispatcher = mainContext[ContinuationInterceptor] as? AndroidUiDispatcher
+                    ?: error("Compose Main context has no AndroidUiDispatcher")
+                val scheduledTrampolineDispatch =
+                    ReflectionHelpers.getField<Boolean>(dispatcher, "scheduledTrampolineDispatch")
+                val scheduledFrameDispatch =
+                    ReflectionHelpers.getField<Boolean>(dispatcher, "scheduledFrameDispatch")
 
-            println(
-                "COMPOSE_MAIN_DISPATCH_FLAGS " +
-                    "test=${description.methodName} " +
-                    "scheduledTrampolineDispatch=$scheduledTrampolineDispatch " +
-                    "scheduledFrameDispatch=$scheduledFrameDispatch"
-            )
-            base.evaluate()
+                println(
+                    "COMPOSE_MAIN_DISPATCH_FLAGS " +
+                        "test=${description.methodName} " +
+                        "scheduledTrampolineDispatch=$scheduledTrampolineDispatch " +
+                        "scheduledFrameDispatch=$scheduledFrameDispatch"
+                )
+                base.evaluate()
+            }
         }
     }
 
