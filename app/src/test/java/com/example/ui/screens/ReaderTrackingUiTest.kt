@@ -28,6 +28,7 @@ import com.example.ui.theme.EcouteTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +41,13 @@ class ReaderTrackingUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Before
+    fun disableAutomaticClockAdvancement() {
+        // Reader playback includes an intentional infinite acoustic-wave animation.
+        // Keep Espresso idle deterministic and advance animation/scroll time explicitly per test.
+        composeRule.mainClock.autoAdvance = false
+    }
 
     @Test
     fun `prepared paragraph text keeps normal font weight with zero underline or size overrides`() {
@@ -151,6 +159,7 @@ class ReaderTrackingUiTest {
             }
         }
 
+        composeRule.mainClock.advanceTimeBy(250)
         composeRule.onNode(
             SemanticsMatcher.expectValue(
                 ReadHighlightedWordsKey,
@@ -167,6 +176,7 @@ class ReaderTrackingUiTest {
                 tracking = playback.tracking.copy(isActivelySpeaking = false)
             )
         }
+        composeRule.mainClock.advanceTimeBy(250)
         composeRule.onNode(
             SemanticsMatcher.expectValue(
                 ReadHighlightedWordsKey,
@@ -180,6 +190,7 @@ class ReaderTrackingUiTest {
         composeRule.runOnIdle {
             playback = PlaybackUiState(status = PlaybackStatus.IDLE)
         }
+        composeRule.mainClock.advanceTimeBy(250)
         val p0Node = composeRule.onNodeWithTag("reader_paragraph_text_0").fetchSemanticsNode()
         assertEquals(emptyList<String>(), p0Node.config[ReadHighlightedWordsKey])
         assertNull(p0Node.config.getOrNull(CurrentHighlightedWordKey))
@@ -291,6 +302,7 @@ class ReaderTrackingUiTest {
                 )
             )
         }
+        composeRule.mainClock.advanceTimeBy(2_000)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
@@ -307,6 +319,7 @@ class ReaderTrackingUiTest {
                 )
             )
         }
+        composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_paragraph_text_7").assertIsDisplayed()
 
@@ -323,10 +336,12 @@ class ReaderTrackingUiTest {
                 )
             )
         }
+        composeRule.mainClock.advanceTimeBy(2_000)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_paragraph_text_7").performTouchInput {
             swipeDown(startY = top, endY = bottom + 220f, durationMillis = 180L)
         }
+        composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_return_to_audio_button").assertIsDisplayed()
     }
