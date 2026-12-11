@@ -51,7 +51,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -196,10 +195,12 @@ fun ReaderScreen(
 
     var isAutoFollowEnabled by remember { mutableStateOf(initialAutoFollowEnabled) }
     var leftActiveViewport by remember { mutableStateOf(false) }
-    var activeLineAnchor by remember(activeBookId, state.activeChapterIndex) {
-        mutableStateOf<ActiveReadingLineAnchor?>(null)
+    val latestActiveLineAnchor = remember(activeBookId, state.activeChapterIndex) {
+        arrayOfNulls<ActiveReadingLineAnchor>(1)
     }
-    val latestActiveLineAnchor by rememberUpdatedState(activeLineAnchor)
+    var activeLineIdentity by remember(activeBookId, state.activeChapterIndex) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
     val activeParagraphItemIndex = remember(groupedParagraphs, activeSentenceIdx) {
         if (activeSentenceIdx < 0) -1 else groupedParagraphs.indexOfFirst { (_, sentences) ->
             sentences.any { it.sentenceIndex == activeSentenceIdx }
@@ -278,13 +279,15 @@ fun ReaderScreen(
     LaunchedEffect(activeBookId, state.activeChapterIndex) {
         isAutoFollowEnabled = initialAutoFollowEnabled
         leftActiveViewport = false
-        activeLineAnchor = null
+        latestActiveLineAnchor[0] = null
+        activeLineIdentity = null
         topBarOffsetPx = 0f
     }
 
     LaunchedEffect(isPlayingThisChapter) {
         if (!isPlayingThisChapter) {
-            activeLineAnchor = null
+            latestActiveLineAnchor[0] = null
+            activeLineIdentity = null
         }
     }
 
@@ -296,7 +299,7 @@ fun ReaderScreen(
         isAutoFollowEnabled,
         activeParagraphItemIndex,
         activeParagraphDomainIndex,
-        activeLineAnchor?.lineIndex
+        activeLineIdentity
     ) {
         if (
             shouldAutoFollowPlayback(playbackState.status, isAutoFollowEnabled) &&
@@ -309,7 +312,7 @@ fun ReaderScreen(
             } else {
                 val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeParagraphItemIndex }
                 if (itemInfo != null) {
-                    val lineAnchor = latestActiveLineAnchor?.takeIf { it.paragraphIndex == activeParagraphDomainIndex }
+                    val lineAnchor = latestActiveLineAnchor[0]?.takeIf { it.paragraphIndex == activeParagraphDomainIndex }
                     val adjustment = computeSmartAutoScrollAdjustmentPx(
                         itemOffsetPx = itemInfo.offset,
                         lineTopInItemPx = lineAnchor?.lineTopInItemPx,
@@ -410,8 +413,12 @@ fun ReaderScreen(
                                 onSaveParagraphVocab = onSaveParagraphVocab,
                                 onSaveSentenceVocab = onSaveSentenceVocab,
                                 onActiveLinePositioned = { anchor ->
-                                    if (anchor.paragraphIndex == activeParagraphDomainIndex && anchor != activeLineAnchor) {
-                                        activeLineAnchor = anchor
+                                    if (anchor.paragraphIndex == activeParagraphDomainIndex) {
+                                        latestActiveLineAnchor[0] = anchor
+                                        val identity = anchor.paragraphIndex to anchor.lineIndex
+                                        if (identity != activeLineIdentity) {
+                                            activeLineIdentity = identity
+                                        }
                                     }
                                 }
                             )
