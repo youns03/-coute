@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,7 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class ReaderTrackingUiTest {
 
     @get:Rule
@@ -85,7 +86,6 @@ class ReaderTrackingUiTest {
             )
         )
 
-        println("CUMULATIVE: before setContent")
         composeRule.setContent {
             CompositionLocalProvider(LocalAcousticWaveAnimationEnabled provides false) {
                 EcouteTheme(darkTheme = false) {
@@ -131,9 +131,7 @@ class ReaderTrackingUiTest {
             }
         }
 
-        println("CUMULATIVE: after setContent; before initial clock advance")
         composeRule.mainClock.advanceTimeBy(250)
-        println("CUMULATIVE: before initial semantics query")
         composeRule.onNode(
             SemanticsMatcher.expectValue(
                 ReadHighlightedWordsKey,
@@ -220,7 +218,6 @@ class ReaderTrackingUiTest {
             )
         )
 
-        println("SCROLL: before setContent")
         composeRule.setContent {
             CompositionLocalProvider(LocalAcousticWaveAnimationEnabled provides false) {
                 EcouteTheme(darkTheme = true) {
@@ -268,7 +265,6 @@ class ReaderTrackingUiTest {
             }
         }
 
-        println("SCROLL: after setContent; before first runOnIdle")
         composeRule.runOnIdle {
             playback = playback.copy(
                 sentenceIndex = 7,
