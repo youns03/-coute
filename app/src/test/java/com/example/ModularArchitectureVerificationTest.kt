@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import com.example.contracts.AppContainerProvider
@@ -108,10 +109,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.time.Duration
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -633,6 +636,7 @@ class ModularArchitectureVerificationTest {
         assertNotNull(activity)
         assertTrue(activity.application is AppContainerProvider)
         controller.pause().stop().destroy()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
     }
 
     // -------------------------------------------------------------------------

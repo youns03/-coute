@@ -1,17 +1,13 @@
 package com.example.ui.screens
 
 import android.app.Application
-import android.view.Choreographer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.AndroidUiDispatcher
-import androidx.compose.ui.platform.AndroidUiFrameClock
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,46 +28,21 @@ import com.example.domain.TranslationManagerUiState
 import com.example.domain.UserSettings
 import com.example.domain.WordTimingSource
 import com.example.ui.theme.EcouteTheme
-import kotlin.coroutines.ContinuationInterceptor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
-import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
+// CI repeat: verify the Robolectric main-looper cleanup is stable across runs.
 class ReaderTrackingUiTest {
 
-    private val resetComposeChoreographerRule = TestRule { base, _ ->
-        object : Statement() {
-            override fun evaluate() {
-                val choreographer = Choreographer.getInstance()
-                val mainContext = AndroidUiDispatcher.Main
-                val dispatcher = mainContext[ContinuationInterceptor] as? AndroidUiDispatcher
-                    ?: error("Compose Main context has no AndroidUiDispatcher")
-                val frameClock = mainContext[MonotonicFrameClock] as? AndroidUiFrameClock
-                    ?: error("Compose Main context has no AndroidUiFrameClock")
-
-                ReflectionHelpers.setField(dispatcher, "choreographer", choreographer)
-                ReflectionHelpers.setField(frameClock, "choreographer", choreographer)
-                base.evaluate()
-            }
-        }
-    }
-
-    private val composeRule = createComposeRule()
-
     @get:Rule
-    val ruleChain: TestRule = RuleChain
-        .outerRule(resetComposeChoreographerRule)
-        .around(composeRule)
+    val composeRule = createComposeRule()
 
     @Test
     fun `cumulative orange highlights stay on already read words freeze on pause and clear on stop`() {
