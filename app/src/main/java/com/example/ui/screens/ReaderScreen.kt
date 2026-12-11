@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -198,6 +199,7 @@ fun ReaderScreen(
     var activeLineAnchor by remember(activeBookId, state.activeChapterIndex) {
         mutableStateOf<ActiveReadingLineAnchor?>(null)
     }
+    val latestActiveLineAnchor by rememberUpdatedState(activeLineAnchor)
     val activeParagraphItemIndex = remember(groupedParagraphs, activeSentenceIdx) {
         if (activeSentenceIdx < 0) -1 else groupedParagraphs.indexOfFirst { (_, sentences) ->
             sentences.any { it.sentenceIndex == activeSentenceIdx }
@@ -294,7 +296,7 @@ fun ReaderScreen(
         isAutoFollowEnabled,
         activeParagraphItemIndex,
         activeParagraphDomainIndex,
-        activeLineAnchor
+        activeLineAnchor?.lineIndex
     ) {
         if (
             shouldAutoFollowPlayback(playbackState.status, isAutoFollowEnabled) &&
@@ -307,7 +309,7 @@ fun ReaderScreen(
             } else {
                 val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeParagraphItemIndex }
                 if (itemInfo != null) {
-                    val lineAnchor = activeLineAnchor?.takeIf { it.paragraphIndex == activeParagraphDomainIndex }
+                    val lineAnchor = latestActiveLineAnchor?.takeIf { it.paragraphIndex == activeParagraphDomainIndex }
                     val adjustment = computeSmartAutoScrollAdjustmentPx(
                         itemOffsetPx = itemInfo.offset,
                         lineTopInItemPx = lineAnchor?.lineTopInItemPx,

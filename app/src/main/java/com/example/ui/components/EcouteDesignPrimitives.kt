@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,8 @@ import com.example.ui.theme.LocalEcouteAtelierColors
 import com.example.ui.theme.StudioMonoFamily
 import kotlin.math.PI
 import kotlin.math.sin
+
+internal val LocalAcousticWaveAnimationEnabled = compositionLocalOf { true }
 
 /**
  * Subtle ambient parchment & acoustic atmosphere backdrop behind screens.
@@ -226,16 +229,21 @@ fun AcousticWaveIndicator(
     barColor: Color = MaterialTheme.colorScheme.secondary,
     barCount: Int = 5
 ) {
-    val transition = rememberInfiniteTransition(label = "acoustic_wave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isBuffering) 900 else 1150, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
+    val phase = if (LocalAcousticWaveAnimationEnabled.current) {
+        val transition = rememberInfiniteTransition(label = "acoustic_wave")
+        val animatedPhase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (isBuffering) 900 else 1150, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase"
+        )
+        animatedPhase
+    } else {
+        0f
+    }
 
     Canvas(modifier = modifier) {
         val count = barCount.coerceAtLeast(3)

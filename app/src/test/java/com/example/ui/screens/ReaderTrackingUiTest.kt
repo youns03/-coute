@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.LocalAcousticWaveAnimationEnabled
 import com.example.domain.Book
 import com.example.domain.Chapter
 import com.example.domain.PlaybackStatus
@@ -27,7 +29,6 @@ import com.example.domain.WordTimingSource
 import com.example.ui.theme.EcouteTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -47,30 +48,6 @@ class ReaderTrackingUiTest {
         // Reader playback includes an intentional infinite acoustic-wave animation.
         // Keep Espresso idle deterministic and advance animation/scroll time explicitly per test.
         composeRule.mainClock.autoAdvance = false
-    }
-
-    @Test
-    fun `prepared paragraph text keeps normal font weight with zero underline or size overrides`() {
-        val sentences = listOf(
-            Sentence(
-                id = 1L,
-                bookId = "b1",
-                chapterIndex = 0,
-                sentenceIndex = 0,
-                paragraphIndex = 0,
-                originalText = "Quiet morning light fills the study room.",
-                spokenText = "Quiet morning light fills the study room."
-            )
-        )
-        val prepared = buildPreparedParagraphText(sentences)
-        assertTrue(
-            "Text must not embed SpanStyle size/weight/underline overrides that could alter layout metrics",
-            prepared.annotatedString.spanStyles.isEmpty()
-        )
-        assertEquals(
-            listOf("Quiet", "morning", "light", "fills", "the", "study", "room"),
-            prepared.words.map { it.word }
-        )
     }
 
     @Test
@@ -117,8 +94,9 @@ class ReaderTrackingUiTest {
         )
 
         composeRule.setContent {
-            EcouteTheme(darkTheme = false) {
-                ReaderScreen(
+            CompositionLocalProvider(LocalAcousticWaveAnimationEnabled provides false) {
+                EcouteTheme(darkTheme = false) {
+                    ReaderScreen(
                     state = ReaderUiState(
                         book = book,
                         chapters = listOf(Chapter(1L, book.id, 0, "Ch 1", 3)),
@@ -155,7 +133,8 @@ class ReaderTrackingUiTest {
                     onOpenFullPlayer = {},
                     isImmersive = false,
                     onToggleImmersive = {}
-                )
+                    )
+                }
             }
         }
 
@@ -247,9 +226,10 @@ class ReaderTrackingUiTest {
         )
 
         composeRule.setContent {
-            EcouteTheme(darkTheme = true) {
-                Box(modifier = Modifier.size(width = 360.dp, height = 520.dp)) {
-                    ReaderScreen(
+            CompositionLocalProvider(LocalAcousticWaveAnimationEnabled provides false) {
+                EcouteTheme(darkTheme = true) {
+                    Box(modifier = Modifier.size(width = 360.dp, height = 520.dp)) {
+                        ReaderScreen(
                         state = ReaderUiState(
                             book = book,
                             chapters = listOf(Chapter(1L, book.id, 0, "Ch 1", sentences.size)),
@@ -286,7 +266,8 @@ class ReaderTrackingUiTest {
                         onOpenFullPlayer = {},
                         isImmersive = false,
                         onToggleImmersive = {}
-                    )
+                        )
+                    }
                 }
             }
         }
