@@ -300,7 +300,7 @@ class RuntimeClosureIntegrationTest {
         val chapter0Streaming = CompletableDeferred<Unit>()
         val chapter1Gate = CompletableDeferred<Unit>()
         val chapter1Streaming = CompletableDeferred<Unit>()
-        var expectedTestChapter = 0
+        val expectedTestChapter = AtomicInteger(0)
         val observedSpeechTexts = Collections.synchronizedList(mutableListOf<String>())
         val ttsEngineManager = TtsEngineManager(
             context = context,
@@ -325,7 +325,7 @@ class RuntimeClosureIntegrationTest {
                         override fun synthesizeStream(spokenText: String, voiceId: String, speed: Float, locale: String): Flow<TtsStreamChunk> = flow {
                             observedSpeechTexts += spokenText
                             emit(TtsStreamChunk(FloatArray(512) { 0.2f }, sampleRateHz, emptyList(), false))
-                            when (expectedTestChapter) {
+                            when (expectedTestChapter.get()) {
                                 0 -> {
                                     chapter0Streaming.complete(Unit)
                                     chapter0Gate.await()
@@ -483,18 +483,17 @@ class RuntimeClosureIntegrationTest {
 
             // Mark the next fake-engine stream as chapter 2 explicitly; do not infer chapter identity
             // from translated, normalized, or title-stripped speech text.
-            expectedTestChapter = 1
+            expectedTestChapter.set(1)
             coordinator.togglePlayCurrentChapter()
             // Keep chapter 1's first chunk blocked until PLAYING is observed. The fake
             // stream is otherwise short enough to move to IDLE between polling intervals.
             awaitCondition(description = "Chapter 2 playback neither started its TTS stream nor reported an error") {
                 chapter1Streaming.isCompleted ||
-                    playbackController.state.value.status == PlaybackStatus.ERROR ||
-                    playbackController.state.value.status == PlaybackStatus.IDLE
+                    playbackController.state.value.status == PlaybackStatus.ERROR
             }
             assertTrue(
                 "Chapter 2 TTS stream did not start. playbackState=${playbackController.state.value}; " +
-                    "expectedTestChapter=${expectedTestChapter}; observedSpeechTexts=${observedSpeechTexts}",
+                    "expectedTestChapter=${expectedTestChapter.get()}; observedSpeechTexts=${observedSpeechTexts}",
                 chapter1Streaming.isCompleted
             )
             awaitCondition(description = "Chapter 2 did not enter observable playback") {
