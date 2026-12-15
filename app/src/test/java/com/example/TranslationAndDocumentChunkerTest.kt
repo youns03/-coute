@@ -3,7 +3,10 @@ package com.example
 import android.content.Context
 import android.net.Uri
 import androidx.room.Room
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.RoomTranslationJobStore
@@ -17,7 +20,12 @@ import com.example.domain.TranslationDirection
 import com.example.domain.TranslationModelCatalog
 import com.example.translation.DocumentChunker
 import com.example.translation.FileTranslationRepository
+import com.example.translation.TranslationWorkScheduler
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +46,7 @@ class TranslationAndDocumentChunkerTest {
 
     private lateinit var context: Context
     private lateinit var db: AppDatabase
+    private var testWorkManagerInitialized = false
 
     @Before
     fun setUp() {
@@ -49,6 +58,10 @@ class TranslationAndDocumentChunkerTest {
 
     @After
     fun tearDown() {
+        if (testWorkManagerInitialized) {
+            WorkManagerTestInitHelper.closeWorkDatabase()
+            testWorkManagerInitialized = false
+        }
         db.close()
     }
 
@@ -278,6 +291,8 @@ class TranslationAndDocumentChunkerTest {
 
     @Test
     fun `translation job dao persists partial chunks and guards language change until reset`() = runTest {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        testWorkManagerInitialized = true
         val dao = db.translationJobDao()
         val repo = FileTranslationRepository(context, RoomTranslationJobStore(dao), BookImporter(context))
 
@@ -346,6 +361,56 @@ class TranslationAndDocumentChunkerTest {
         assertEquals(0, staleJobRowsUpdated)
         assertEquals("PENDING", dao.getJob(job.id)?.status)
         assertEquals(3, dao.getPendingChunks(job.id).size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `immediate resume waits for cancelled unique work before enqueueing replacement`() = runTest {
+        val jobId = "job_pause_resume_race"
+        val dao = db.translationJobDao()
+        dao.insertJobWithChunks(
+            TranslationJobEntity(
+                id = jobId,
+                title = "Long Article",
+                originalFileName = "article.txt",
+                sourceType = "TXT",
+                sourceLanguage = "en",
+                status = "RUNNING",
+                totalChunks = 1
+            ),
+            emptyList()
+        )
+
+        val scheduler = ControlledTranslationWorkScheduler().apply {
+            activeWork += "file_tx_$jobId"
+            cancelCompletion = CompletableDeferred()
+        }
+        val repo = FileTranslationRepository.withWorkScheduler(
+            context = context,
+            jobStore = RoomTranslationJobStore(dao),
+            documentImportGateway = BookImporter(context),
+            workScheduler = scheduler
+        )
+
+        val pause = async { repo.pauseJob(jobId) }
+        runCurrent()
+        assertFalse("Pause must wait for cancellation to finish", pause.isCompleted)
+        assertEquals("RUNNING", dao.getJob(jobId)?.status)
+
+        val resume = async { repo.startOrResumeJob(jobId) }
+        runCurrent()
+        assertFalse("Resume must wait until pause finishes cancelling the old work", resume.isCompleted)
+        assertEquals(0, scheduler.enqueueCount)
+
+        scheduler.cancelCompletion!!.complete(Unit)
+        pause.await()
+        resume.await()
+
+        // This models WorkManager KEEP: if the cancelled chain is still active, this enqueue is discarded.
+        assertEquals(1, scheduler.enqueueCount)
+        assertTrue("The resumed job must have replacement work", "file_tx_$jobId" in scheduler.activeWork)
+        assertEquals("RUNNING", dao.getJob(jobId)?.status)
+        assertEquals(1, dao.getJob(jobId)!!.jobEpoch)
     }
 
     @Test
@@ -460,5 +525,26 @@ class TranslationAndDocumentChunkerTest {
         val phase1Opus = TranslationModelCatalog.opusReferenceMatrix.filter { it.includedInPhase1 }
         assertEquals(2, phase1Opus.size)
         assertEquals(listOf("opus-mt-fr-ar", "opus-mt-en-ar"), phase1Opus.map { it.modelId })
+    }
+
+    private class ControlledTranslationWorkScheduler : TranslationWorkScheduler {
+        val activeWork = mutableSetOf<String>()
+        var cancelCompletion: CompletableDeferred<Unit>? = null
+        var enqueueCount: Int = 0
+
+        override suspend fun cancelUniqueWorkAndAwait(uniqueWorkName: String) {
+            cancelCompletion?.await()
+            activeWork.remove(uniqueWorkName)
+        }
+
+        override fun enqueueUniqueWork(
+            uniqueWorkName: String,
+            policy: ExistingWorkPolicy,
+            request: OneTimeWorkRequest
+        ) {
+            if (policy == ExistingWorkPolicy.KEEP && uniqueWorkName in activeWork) return
+            activeWork += uniqueWorkName
+            enqueueCount++
+        }
     }
 }

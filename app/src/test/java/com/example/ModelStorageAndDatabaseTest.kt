@@ -3,13 +3,22 @@ package com.example
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.LibraryRepository
 import com.example.data.RoomModelRecordStore
+import com.example.contracts.ModelStorageGateway
 import com.example.domain.ArchiveType
 import com.example.domain.BenchmarkCorpus
 import com.example.domain.EngineType
+import com.example.domain.ModelInstallRecord
+import com.example.domain.ModelInstallStatus
 import com.example.domain.ModelSpec
 import com.example.models.ModelCatalog
 import com.example.models.ModelDownloadWorker
@@ -33,6 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -43,6 +53,7 @@ class ModelStorageAndDatabaseTest {
     private lateinit var context: Context
     private lateinit var db: AppDatabase
     private lateinit var storageManager: ModelStorageManager
+    private var testWorkManagerInitialized = false
 
     @Before
     fun setUp() {
@@ -56,6 +67,10 @@ class ModelStorageAndDatabaseTest {
 
     @After
     fun tearDown() {
+        if (testWorkManagerInitialized) {
+            WorkManagerTestInitHelper.closeWorkDatabase()
+            testWorkManagerInitialized = false
+        }
         storageManager.deleteModelFiles("piper-fr-siwis-medium")
         db.close()
     }
@@ -529,5 +544,89 @@ class ModelStorageAndDatabaseTest {
             activeModelId = "kokoro-82m-gpu-fp16"
         )
         assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun `model repository protects runtime model when selected model differs`() = runTest {
+        val runtimeModelId = "kokoro-82m-gpu-fp16"
+        val modelRepo = ModelRepository(
+            context = context,
+            modelRecordStore = RoomModelRecordStore(db.modelRecordDao()),
+            storageManager = storageManager,
+            modelCatalog = ModelCatalog,
+            isModelActiveInRuntime = { it == runtimeModelId }
+        )
+
+        val result = modelRepo.deleteInstalledModel(
+            modelId = runtimeModelId,
+            activeModelId = "piper-fr-siwis-medium"
+        )
+
+        assertTrue("An active runtime model must remain protected even after selection changes", result.isFailure)
+    }
+
+    @Test
+    fun `model repository protects Kokoro CPU fallback payload while another Kokoro model is active`() = runTest {
+        val runtimeModelId = "kokoro-82m-gpu-fp16"
+        val cpuFallbackId = "kokoro-82m-cpu-fp16"
+        val modelRepo = ModelRepository(
+            context = context,
+            modelRecordStore = RoomModelRecordStore(db.modelRecordDao()),
+            storageManager = storageManager,
+            modelCatalog = ModelCatalog,
+            isModelActiveInRuntime = { it == runtimeModelId }
+        )
+
+        val result = modelRepo.deleteInstalledModel(
+            modelId = cpuFallbackId,
+            activeModelId = "piper-fr-siwis-medium"
+        )
+
+        assertTrue("The installed CPU fallback payload may still be consumed by the active Kokoro runtime", result.isFailure)
+    }
+
+    @Test
+    fun `model deletion awaits unique work cancellation and retains metadata on filesystem failure`() = runTest {
+        val modelId = "piper-fr-siwis-medium"
+        val workName = "model_dl_$modelId"
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        testWorkManagerInitialized = true
+        val workManager = WorkManager.getInstance(context)
+        val delayedRequest = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+            .setInputData(Data.Builder().putString(ModelDownloadWorker.KEY_MODEL_ID, modelId).build())
+            .setInitialDelay(1, TimeUnit.DAYS)
+            .build()
+        workManager.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, delayedRequest).result.get()
+
+        val recordStore = RoomModelRecordStore(db.modelRecordDao())
+        recordStore.upsert(
+            ModelInstallRecord(
+                modelId = modelId,
+                status = ModelInstallStatus.INSTALLED.name,
+                installedDirPath = storageManager.getInstalledModelDir(modelId).absolutePath
+            )
+        )
+        var cancellationObservedBeforeStorageDeletion = false
+        val failingStorage = object : ModelStorageGateway by storageManager {
+            override fun deleteModelFiles(modelId: String): Boolean {
+                cancellationObservedBeforeStorageDeletion = workManager
+                    .getWorkInfosForUniqueWork(workName)
+                    .get()
+                    .all { it.state == WorkInfo.State.CANCELLED }
+                return false
+            }
+        }
+        val modelRepo = ModelRepository(
+            context = context,
+            modelRecordStore = recordStore,
+            storageManager = failingStorage,
+            modelCatalog = ModelCatalog
+        )
+
+        val result = modelRepo.deleteInstalledModel(modelId, activeModelId = "kokoro-82m-gpu-fp16")
+
+        assertTrue("A filesystem deletion failure must be returned to the caller", result.isFailure)
+        assertTrue("Filesystem work must not start until unique work cancellation has taken effect", cancellationObservedBeforeStorageDeletion)
+        assertEquals(ModelInstallStatus.INSTALLED.name, recordStore.getRecord(modelId)?.status)
     }
 }

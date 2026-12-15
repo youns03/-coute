@@ -30,6 +30,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+internal fun shouldStopPlaybackService(status: PlaybackStatus, sawActivePlayback: Boolean): Boolean =
+    status == PlaybackStatus.ERROR || (status == PlaybackStatus.IDLE && sawActivePlayback)
+
 @UnstableApi
 class PlaybackService : MediaSessionService() {
 
@@ -77,7 +80,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     PlaybackStatus.IDLE,
                     PlaybackStatus.ERROR -> {
-                        if (sawActivePlayback) {
+                        if (shouldStopPlaybackService(st.status, sawActivePlayback)) {
                             sawActivePlayback = false
                             runCatching {
                                 ServiceCompat.stopForeground(this@PlaybackService, ServiceCompat.STOP_FOREGROUND_REMOVE)

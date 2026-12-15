@@ -169,7 +169,13 @@ jobs:
           cp "$UNIVERSAL_APK" "release-artifacts/Ecoute-${ANDROID_VERSION_NAME}-universal.apk"
           echo "Verified ARM64 APK: $(stat -c '%s bytes' "$ARM64_APK")"
           echo "Verified universal APK: $(stat -c '%s bytes' "$UNIVERSAL_APK")"
-          sha256sum "$ARM64_APK" "$UNIVERSAL_APK" | tee release-artifacts/SHA256SUMS.txt
+          ARM64_NAME="Ecoute-${ANDROID_VERSION_NAME}-arm64-v8a.apk"
+          UNIVERSAL_NAME="Ecoute-${ANDROID_VERSION_NAME}-universal.apk"
+          (
+            cd release-artifacts
+            sha256sum "$ARM64_NAME" "$UNIVERSAL_NAME" > SHA256SUMS.txt
+            sha256sum --check --strict SHA256SUMS.txt
+          )
 
       - name: Upload signed APKs as workflow artifacts
         uses: actions/upload-artifact@v4
