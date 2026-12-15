@@ -8,6 +8,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.LibraryRepository
@@ -52,6 +53,7 @@ class ModelStorageAndDatabaseTest {
     private lateinit var context: Context
     private lateinit var db: AppDatabase
     private lateinit var storageManager: ModelStorageManager
+    private var testWorkManagerInitialized = false
 
     @Before
     fun setUp() {
@@ -65,6 +67,10 @@ class ModelStorageAndDatabaseTest {
 
     @After
     fun tearDown() {
+        if (testWorkManagerInitialized) {
+            WorkManagerTestInitHelper.closeWorkDatabase()
+            testWorkManagerInitialized = false
+        }
         storageManager.deleteModelFiles("piper-fr-siwis-medium")
         db.close()
     }
@@ -583,6 +589,8 @@ class ModelStorageAndDatabaseTest {
     fun `model deletion awaits unique work cancellation and retains metadata on filesystem failure`() = runTest {
         val modelId = "piper-fr-siwis-medium"
         val workName = "model_dl_$modelId"
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        testWorkManagerInitialized = true
         val workManager = WorkManager.getInstance(context)
         val delayedRequest = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
             .setInputData(Data.Builder().putString(ModelDownloadWorker.KEY_MODEL_ID, modelId).build())

@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
 import com.example.data.RoomTranslationJobStore
@@ -45,6 +46,7 @@ class TranslationAndDocumentChunkerTest {
 
     private lateinit var context: Context
     private lateinit var db: AppDatabase
+    private var testWorkManagerInitialized = false
 
     @Before
     fun setUp() {
@@ -56,6 +58,10 @@ class TranslationAndDocumentChunkerTest {
 
     @After
     fun tearDown() {
+        if (testWorkManagerInitialized) {
+            WorkManagerTestInitHelper.closeWorkDatabase()
+            testWorkManagerInitialized = false
+        }
         db.close()
     }
 
@@ -285,6 +291,8 @@ class TranslationAndDocumentChunkerTest {
 
     @Test
     fun `translation job dao persists partial chunks and guards language change until reset`() = runTest {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        testWorkManagerInitialized = true
         val dao = db.translationJobDao()
         val repo = FileTranslationRepository(context, RoomTranslationJobStore(dao), BookImporter(context))
 
