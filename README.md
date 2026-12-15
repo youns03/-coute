@@ -54,7 +54,7 @@ The app coordinates expensive local work with shared managers and task state to 
 
 ## Download
 
-The latest published version is **v1.0.4**. The main branch may contain newer work that has not yet been packaged into a release.
+The latest published version and installable APKs are listed on [GitHub Releases](https://github.com/youns03/-coute/releases/latest). The main branch may contain newer work that has not yet been packaged into a release.
 
 <div align="center">
 

@@ -2,11 +2,7 @@
 
 Notable changes to Écoute are documented here. This file tracks repository changes; the [GitHub Releases](https://github.com/youns03/-coute/releases) page remains the source of published APKs.
 
-## Unreleased — main
-
-_No unreleased changes yet._
-
-## v1.0.6 — 2026-12-10
+## Unreleased — targeting v1.0.6
 
 ### Reading and synchronized listening
 - Add word-level reading progress with persistent highlights for already-read words.
@@ -17,10 +13,17 @@ _No unreleased changes yet._
 ### Speech and local runtime
 - Refine Kokoro speech policy and playback coordination.
 - Improve playback lifecycle handling and model-management feedback while retaining the existing local engines and downloadable model workflow.
+- Add per-voice speech previews for supported installed models.
 
 ### Interface
 - Adopt the classic editorial É launcher mark, including adaptive monochrome and legacy launcher resources.
 - Keep the existing Écoute visual identity and offline-first architecture.
+
+### Reliability and release verification
+- Protect runtime-active speech models and CPU fallback files from deletion; await download cancellation and keep install records when file removal fails.
+- Serialize translation pause, resume, reset, and deletion with completed WorkManager cancellation so stale jobs cannot overwrite newer state.
+- Publish the incoming chapter as buffering while its content loads and stop the foreground playback service after errors, including pre-playback failures.
+- Write SHA-256 entries using the APK filenames users download and verify the checksum file before publication.
 
 ## v1.0.5 — 2026-11-30
 

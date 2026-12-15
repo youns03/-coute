@@ -70,8 +70,8 @@ class FileTranslationWorker(
             val pending = jobStore.getPendingChunks(jobId)
             for (chunk in pending) {
                 if (isStopped) {
-                    jobStore.updateJobProgressIfEpochMatches(jobId, expectedEpoch, completed, "PAUSED", null)
-                    taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.PAUSED, subtitle = "متوقف مؤقتاً")
+                    // Repository pause persists PAUSED after cancellation completes and advances the epoch.
+                    // Do not let a stopping worker overwrite a later resume with stale state.
                     return Result.success()
                 }
 
@@ -114,9 +114,8 @@ class FileTranslationWorker(
             taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.COMPLETED, progress = 1f, subtitle = "اكتملت الترجمة")
             Result.success()
         } catch (ce: CancellationException) {
-            val done = jobStore.countCompletedChunks(jobId)
-            jobStore.updateJobProgressIfEpochMatches(jobId, expectedEpoch, done, "PAUSED", null)
-            taskCoordinator.updateTaskStatus(taskId, LocalTaskStatus.PAUSED, subtitle = "متوقف مؤقتاً")
+            // The caller that cancels this unique work owns the persisted pause transition.
+            // A cancellation handler can run after a new resume has already been queued.
             throw ce
         } catch (t: Throwable) {
             val done = jobStore.countCompletedChunks(jobId)

@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AudioPlaybackController
 import com.example.audio.DiskAudioCacheGateway
 import com.example.audio.PlaybackService
+import com.example.audio.shouldStopPlaybackService
 import com.example.data.AppDatabase
 import com.example.data.BookEntity
 import com.example.data.ChapterEntity
@@ -269,5 +270,13 @@ class KokoroAndPlaybackTest {
         // Verify MediaSession was registered on MediaSessionService and lifecycle did not throw
         assertTrue(service.sessions.isNotEmpty())
         serviceController.destroy()
+    }
+
+    @Test
+    fun `playback service stops for pre-playback errors but preserves initial idle state`() {
+        assertFalse(shouldStopPlaybackService(PlaybackStatus.IDLE, sawActivePlayback = false))
+        assertTrue(shouldStopPlaybackService(PlaybackStatus.ERROR, sawActivePlayback = false))
+        assertTrue(shouldStopPlaybackService(PlaybackStatus.IDLE, sawActivePlayback = true))
+        assertTrue(shouldStopPlaybackService(PlaybackStatus.ERROR, sawActivePlayback = true))
     }
 }

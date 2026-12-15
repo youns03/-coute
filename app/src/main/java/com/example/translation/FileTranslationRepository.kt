@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.contracts.DocumentImportGateway
@@ -32,15 +33,68 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-class FileTranslationRepository(
+internal interface TranslationWorkScheduler {
+    suspend fun cancelUniqueWorkAndAwait(uniqueWorkName: String)
+    fun enqueueUniqueWork(uniqueWorkName: String, policy: ExistingWorkPolicy, request: OneTimeWorkRequest)
+}
+
+private class WorkManagerTranslationWorkScheduler(context: Context) : TranslationWorkScheduler {
+    private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
+
+    override suspend fun cancelUniqueWorkAndAwait(uniqueWorkName: String) {
+        val operation = workManager.cancelUniqueWork(uniqueWorkName)
+        withContext(Dispatchers.IO) { operation.result.get() }
+    }
+
+    override fun enqueueUniqueWork(
+        uniqueWorkName: String,
+        policy: ExistingWorkPolicy,
+        request: OneTimeWorkRequest
+    ) {
+        workManager.enqueueUniqueWork(uniqueWorkName, policy, request)
+    }
+}
+
+class FileTranslationRepository private constructor(
     private val context: Context,
     private val jobStore: TranslationJobStore,
     private val documentImportGateway: DocumentImportGateway,
-    private val recentActivityGateway: RecentActivityGateway? = null,
-    private val taskCoordinator: TaskCoordinatorGateway? = null
+    private val recentActivityGateway: RecentActivityGateway?,
+    private val taskCoordinator: TaskCoordinatorGateway?,
+    private val workScheduler: TranslationWorkScheduler
 ) : FileTranslationGateway {
-    private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
     private val jobMutationMutex = Mutex()
+
+    companion object {
+        internal fun withWorkScheduler(
+            context: Context,
+            jobStore: TranslationJobStore,
+            documentImportGateway: DocumentImportGateway,
+            workScheduler: TranslationWorkScheduler
+        ): FileTranslationRepository = FileTranslationRepository(
+            context,
+            jobStore,
+            documentImportGateway,
+            null,
+            null,
+            workScheduler
+        )
+    }
+
+    constructor(
+        context: Context,
+        jobStore: TranslationJobStore,
+        documentImportGateway: DocumentImportGateway,
+        recentActivityGateway: RecentActivityGateway? = null,
+        taskCoordinator: TaskCoordinatorGateway? = null
+    ) : this(
+        context,
+        jobStore,
+        documentImportGateway,
+        recentActivityGateway,
+        taskCoordinator,
+        WorkManagerTranslationWorkScheduler(context)
+    )
 
     override fun observeAllJobs(): Flow<List<TranslationJob>> = jobStore.observeAllJobs()
 
@@ -125,20 +179,13 @@ class FileTranslationRepository(
         }
     }
 
-    private fun cancelWorkSafely(uniqueWorkName: String) {
-        runCatching { workManager.cancelUniqueWork(uniqueWorkName) }
-    }
-
     override suspend fun resetAndChangeJobSourceLanguage(jobId: String, language: SourceLanguage) {
-        jobMutationMutex.lock()
-        try {
-            cancelWorkSafely("file_tx_$jobId")
+        jobMutationMutex.withLock {
+            workScheduler.cancelUniqueWorkAndAwait("file_tx_$jobId")
             val exists = jobStore.getJob(jobId) != null
             if (exists) {
                 jobStore.resetJobAtomically(jobId, language.code)
             }
-        } finally {
-            jobMutationMutex.unlock()
         }
     }
 
@@ -175,7 +222,7 @@ class FileTranslationRepository(
                 .addTag("file_translation_$jobId")
                 .build()
 
-            workManager.enqueueUniqueWork(
+            workScheduler.enqueueUniqueWork(
                 "file_tx_$jobId",
                 ExistingWorkPolicy.KEEP,
                 request
@@ -184,17 +231,37 @@ class FileTranslationRepository(
     }
 
     override suspend fun pauseJob(jobId: String) {
-        cancelWorkSafely("file_tx_$jobId")
-        val done = jobStore.countCompletedChunks(jobId)
-        jobStore.updateJobProgress(jobId, done, "PAUSED", null)
-        taskCoordinator?.updateTaskStatus("tx_$jobId", LocalTaskStatus.PAUSED, subtitle = "متوقف مؤقتاً")
+        jobMutationMutex.withLock {
+            workScheduler.cancelUniqueWorkAndAwait("file_tx_$jobId")
+            val job = jobStore.getJob(jobId) ?: return@withLock
+            if (job.status == "COMPLETED") return@withLock
+            val done = jobStore.countCompletedChunks(jobId)
+            val status = if (job.totalChunks > 0 && done >= job.totalChunks) "COMPLETED" else "PAUSED"
+            jobStore.updateJob(
+                job.copy(
+                    completedChunks = done,
+                    status = status,
+                    jobEpoch = job.jobEpoch + 1,
+                    lastError = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            taskCoordinator?.updateTaskStatus(
+                "tx_$jobId",
+                if (status == "COMPLETED") LocalTaskStatus.COMPLETED else LocalTaskStatus.PAUSED,
+                progress = if (status == "COMPLETED") 1f else null,
+                subtitle = if (status == "COMPLETED") "اكتملت الترجمة" else "متوقف مؤقتاً"
+            )
+        }
     }
 
     override suspend fun deleteJob(jobId: String) {
-        cancelWorkSafely("file_tx_$jobId")
-        jobStore.deleteJob(jobId)
-        recentActivityGateway?.deleteByTargetId(jobId)
-        taskCoordinator?.dismissTask("tx_$jobId")
+        jobMutationMutex.withLock {
+            workScheduler.cancelUniqueWorkAndAwait("file_tx_$jobId")
+            jobStore.deleteJob(jobId)
+            recentActivityGateway?.deleteByTargetId(jobId)
+            taskCoordinator?.dismissTask("tx_$jobId")
+        }
     }
 
     override suspend fun exportJobToUri(

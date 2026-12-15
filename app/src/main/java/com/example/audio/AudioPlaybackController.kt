@@ -304,6 +304,21 @@ class AudioPlaybackController internal constructor(
             activeSessionId = newId
             isPausedFlag = false
             isStoppingFlag = stoppingOnly
+            if (!stoppingOnly) {
+                _state.value = _state.value.copy(
+                    status = PlaybackStatus.BUFFERING,
+                    activeWordStartChar = -1,
+                    activeWordEndChar = -1,
+                    bufferedAheadCount = 0,
+                    errorMessage = null,
+                    tracking = _state.value.tracking.copy(
+                        sessionId = newId,
+                        activeWordStartChar = -1,
+                        activeWordEndChar = -1,
+                        isActivelySpeaking = false
+                    )
+                )
+            }
             prevPrepare = prepareJob
             prevPlayback = playbackJob
             prepareJob = null
@@ -326,6 +341,32 @@ class AudioPlaybackController internal constructor(
         languageCode: String?
     ) {
         val sessionId = claimNewSession(stoppingOnly = false)
+        updateStateIfSessionValid(sessionId) { previous ->
+            val pendingStartIndex = startSentenceIndex.coerceAtLeast(0)
+            previous.copy(
+                status = PlaybackStatus.BUFFERING,
+                bookId = bookId,
+                bookTitle = bookTitle,
+                chapterIndex = chapterIndex,
+                chapterTitle = chapterTitle,
+                sentenceIndex = pendingStartIndex,
+                paragraphIndex = 0,
+                totalSentencesInChapter = 0,
+                currentSentenceText = "",
+                activeWordStartChar = -1,
+                activeWordEndChar = -1,
+                bufferedAheadCount = 0,
+                activeLanguageCode = languageCode?.let { SpeechTextProcessor.normalizeLangCode(it) }
+                    ?: previous.activeLanguageCode,
+                errorMessage = null,
+                tracking = ReadingTrackingState(
+                    sessionId = sessionId,
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    sessionStartSentenceIndex = pendingStartIndex
+                )
+            )
+        }
         val job = scope.launch {
             try {
                 val sentences = persistenceGateway.getChapterSentences(bookId, chapterIndex)

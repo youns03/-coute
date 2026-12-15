@@ -18,6 +18,7 @@ import com.example.domain.LocalTaskEntry
 import com.example.domain.LocalTaskPriority
 import com.example.domain.LocalTaskStatus
 import com.example.domain.LocalTaskType
+import com.example.domain.EngineType
 import com.example.domain.MemoryDiagnostics
 import com.example.domain.ModelInstallRecord
 import com.example.domain.ModelInstallStatus
@@ -266,24 +267,50 @@ class ModelRepository(
     }
 
     override suspend fun cancelAndDiscardDownload(modelId: String) = withContext(Dispatchers.IO) {
-        runCatching { workManager.cancelUniqueWork("model_dl_$modelId").result.get() }
-        storageManager.getTempPartFile(modelId).delete()
+        workManager.cancelUniqueWork("model_dl_$modelId").result.get()
+        val partialFile = storageManager.getTempPartFile(modelId)
+        check(!partialFile.exists() || partialFile.delete() || !partialFile.exists()) {
+            "تعذر حذف ملف التنزيل الجزئي من مساحة التخزين."
+        }
         modelRecordStore.delete(modelId)
         taskCoordinator?.dismissTask("dl_$modelId")
         Unit
     }
 
     override suspend fun deleteInstalledModel(modelId: String, activeModelId: String): Result<Unit> {
-        if (modelId == activeModelId && isModelActiveInRuntime(modelId)) {
+        if (isModelActiveOrRequiredByRuntime(modelId)) {
             return Result.failure(IllegalStateException("لا يمكن حذف نموذج قيد الاستخدام حالياً. أوقف المحرك أو بدّل النموذج أولاً."))
         }
         if (modelId == activeModelId) {
             return Result.failure(IllegalStateException("لا يمكن حذف النموذج المحدد كنشط. اختر نموذجاً آخر أولاً."))
         }
-        workManager.cancelUniqueWork("model_dl_$modelId")
-        storageManager.deleteModelFiles(modelId)
-        modelRecordStore.delete(modelId)
-        return Result.success(Unit)
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                workManager.cancelUniqueWork("model_dl_$modelId").result.get()
+                check(storageManager.deleteModelFiles(modelId)) {
+                    "تعذر حذف ملفات النموذج من مساحة التخزين."
+                }
+                modelRecordStore.delete(modelId)
+            }
+        }
+    }
+
+    /**
+     * The engine reports its selected Kokoro model ID even when it is currently consuming the
+     * separately installed CPU fallback payload. Protect that payload while any Kokoro model is
+     * active, as deleting it could invalidate an in-flight or subsequent fallback operation.
+     */
+    private fun isModelActiveOrRequiredByRuntime(modelId: String): Boolean {
+        if (isModelActiveInRuntime(modelId)) return true
+        val spec = modelCatalog.findById(modelId) ?: return false
+        if (spec.engineType != EngineType.KOKORO_LITERT || modelId != "kokoro-82m-cpu-fp16") {
+            return false
+        }
+        return modelCatalog.allModels.any { runtimeSpec ->
+            runtimeSpec.id != modelId &&
+                runtimeSpec.engineType == EngineType.KOKORO_LITERT &&
+                isModelActiveInRuntime(runtimeSpec.id)
+        }
     }
 
     override fun getStorageBreakdown(): StorageBreakdown = storageManager.getStorageBreakdown()

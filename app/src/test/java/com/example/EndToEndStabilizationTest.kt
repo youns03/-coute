@@ -13,6 +13,7 @@ import com.example.audio.AudioTrackHandle
 import com.example.audio.AudioTrackHandleFactory
 import com.example.audio.CachedAudioPayload
 import com.example.audio.DiskAudioCacheGateway
+import com.example.contracts.PlaybackPersistenceGateway
 import com.example.contracts.TtsEngine
 import com.example.data.AppDatabase
 import com.example.data.BookImporter
@@ -26,6 +27,7 @@ import com.example.domain.MemoryDiagnostics
 import com.example.domain.ModelCompatibilityStatus
 import com.example.domain.ModelSpec
 import com.example.domain.PlaybackStatus
+import com.example.domain.Sentence
 import com.example.domain.SpeechTextProcessor
 import com.example.domain.TtsStreamChunk
 import com.example.domain.TtsSynthesisResult
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -435,6 +438,8 @@ class EndToEndStabilizationTest {
         val session1ChunkWritten = CompletableDeferred<Unit>()
         val session2TrackReady = CompletableDeferred<Unit>()
         val session2HoldGate = CompletableDeferred<Unit>()
+        val chapter2LookupStarted = CompletableDeferred<Unit>()
+        val chapter2LookupGate = CompletableDeferred<Unit>()
 
         val createdTracks = CopyOnWriteArrayList<FakeTrackHandle>()
         val trackSeq = AtomicInteger(0)
@@ -531,9 +536,19 @@ class EndToEndStabilizationTest {
             )
         )
 
+        val roomPlaybackPersistence = RoomPlaybackPersistenceGateway(db.bookDao())
+        val gatedPlaybackPersistence = object : PlaybackPersistenceGateway by roomPlaybackPersistence {
+            override suspend fun getChapterSentences(bookId: String, chapterIndex: Int): List<Sentence> {
+                if (bookId == "race_book" && chapterIndex == 1) {
+                    chapter2LookupStarted.complete(Unit)
+                    chapter2LookupGate.await()
+                }
+                return roomPlaybackPersistence.getChapterSentences(bookId, chapterIndex)
+            }
+        }
         val controller = AudioPlaybackController(
             context = context,
-            persistenceGateway = RoomPlaybackPersistenceGateway(db.bookDao()),
+            persistenceGateway = gatedPlaybackPersistence,
             settingsGateway = settingsRepo,
             audioCacheGateway = DiskAudioCacheGateway { storageManager.audioCacheRoot },
             ttsRuntimeGateway = ttsManager,
@@ -548,6 +563,15 @@ class EndToEndStabilizationTest {
 
         // Start Session 2 while Session 1 is still stuck mid-stream
         controller.playChapterFrom("race_book", "Race Book", 1, "Ch 2", 0, "fr")
+        withTimeout(5_000) { chapter2LookupStarted.await() }
+        val transitionState = controller.state.value
+        assertEquals("A new chapter must not remain displayed as playing", PlaybackStatus.BUFFERING, transitionState.status)
+        assertEquals(1, transitionState.chapterIndex)
+        assertEquals("Ch 2", transitionState.chapterTitle)
+        assertEquals("", transitionState.currentSentenceText)
+        assertFalse(transitionState.tracking.isActivelySpeaking)
+        assertEquals(controller.currentSessionIdForTest(), transitionState.tracking.sessionId)
+        chapter2LookupGate.complete(Unit)
         session2TrackReady.await()
         assertTrue("Track 1 must be released when Session 2 starts", track1.released)
         assertTrue("Track 2 must have been created", createdTracks.size >= 2)
@@ -810,4 +834,3 @@ class EndToEndStabilizationTest {
     }
 
 }
-
